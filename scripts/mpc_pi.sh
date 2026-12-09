@@ -18,7 +18,7 @@ running() { ssh "$pi" "docker exec solo pgrep -f 'mpc_setpoint.launch.py'" >/dev
 case "${1:-}" in
   start)
     if running; then echo "already running (mpc_pi.sh stop first)"; exit 1; fi
-    armed=$(ssh "$pi" "docker exec solo bash -c '$ros_env && timeout 4 ros2 topic echo --once /\${SOLO_NAME:-solo3}/armed --field data 2>/dev/null | head -1'" || true)
+    armed=$(ssh "$pi" "docker exec solo bash -c '$ros_env && timeout 8 ros2 topic echo --no-daemon --once /\${SOLO_NAME:-solo3}/armed --field data 2>/dev/null | head -1'" || true)
     if [ "$armed" = "True" ]; then
       echo "!! the Solo is armed: the world origin must latch on the ground. Land and disarm first."; exit 1
     fi
@@ -33,7 +33,7 @@ case "${1:-}" in
         ssh "$pi" "grep -a 'world origin latched' solo_ros/runs/mpc/$name.log | sed 's/\x1b\[[0-9;]*m//g' | tail -1"
         echo "ready: take off by RC to ~3 m, G, then in teleop: p (goal), m (MPC)"; exit 0
       fi
-      ssh "$pi" "grep -aiE 'error|traceback' solo_ros/runs/mpc/$name.log | head -5" && { echo "!! see: mpc_pi.sh log"; exit 1; }
+      ssh "$pi" "grep -aiE -m5 'error|traceback' solo_ros/runs/mpc/$name.log" && { echo "!! see: mpc_pi.sh log"; exit 1; }
     done
     echo "!! no origin after 120 s (GPS fix? heading?) - check: mpc_pi.sh log"
     ;;
@@ -45,7 +45,7 @@ case "${1:-}" in
     ;;
   status)
     running && echo "RUNNING" || { echo "not running"; exit 0; }
-    ssh "$pi" "docker exec solo bash -c '$ros_env && timeout 4 ros2 topic echo --once /mpc/link_status --field data 2>/dev/null | head -1; timeout 4 ros2 topic echo --once /mpc/setpoint_status --field data 2>/dev/null | head -1'"
+    ssh "$pi" "docker exec solo bash -c '$ros_env && timeout 8 ros2 topic echo --no-daemon --once /mpc/link_status --field data 2>/dev/null | head -1; timeout 8 ros2 topic echo --no-daemon --once /mpc/setpoint_status --field data 2>/dev/null | head -1'"
     ;;
   log)
     ssh -t "$pi" "tail -n 40 -f \$(ls -t solo_ros/runs/mpc/*.log | head -1)"
