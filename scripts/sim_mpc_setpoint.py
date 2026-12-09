@@ -26,6 +26,16 @@ from solo_interfaces.srv import SetMode
 V = 'simsolo'
 OUT = sys.argv[1]
 HDG = 30.0                               # nose 30 deg clockwise from north
+# Optional fake obstacle, a vertical pole: SIM_OBSTACLE="fwd,right,radius" in metres from the
+# spot where the first goal is set (takeoff axes: fwd = nose), e.g. "2.5,0,0.4" = mid-way on the 5 m leg
+OBST = None
+if os.environ.get('SIM_OBSTACLE'):
+    _f, _r, _rad = (float(x) for x in os.environ['SIM_OBSTACLE'].split(','))
+    _h = math.radians(HDG)
+    OBST = (_f * math.sin(_h) + _r * math.cos(_h),           # east
+            _f * math.cos(_h) - _r * math.sin(_h), _rad)     # north, radius
+LIDAR_YAW = -math.pi / 2                 # LD19 mount (ld19.launch.py / solo.yaml lidar_mount)
+clearance = [math.inf]                   # closest approach to the obstacle surface
 LAT0, LON0 = 10.7626220, 106.6601720
 R = 6378137.0
 
@@ -108,6 +118,19 @@ def scan():
     msg = LaserScan(); msg.header.stamp = node.get_clock().now().to_msg(); msg.header.frame_id = f'{V}/base_laser'
     msg.angle_min, msg.angle_max = 0.0, 2 * math.pi; msg.angle_increment = 2 * math.pi / 450
     msg.range_min, msg.range_max = 0.02, 12.0; msg.ranges = [float('nan')] * 450
+    if OBST is not None:
+        ex, ny = solo.e - OBST[0], solo.n - OBST[1]           # drone - pole centre (ENU)
+        clearance[0] = min(clearance[0], math.hypot(ex, ny) - OBST[2])
+        yaw = math.radians(90.0 - HDG) + LIDAR_YAW            # laser x axis, ENU, CCW from east
+        for i in range(450):
+            th = yaw + i * msg.angle_increment
+            dx, dy = math.cos(th), math.sin(th)
+            b = dx * ex + dy * ny
+            disc = b * b - (ex * ex + ny * ny - OBST[2] ** 2)
+            if disc >= 0:
+                t = -b - math.sqrt(disc)
+                if 0 < t < msg.range_max:
+                    msg.ranges[i] = t
     scan_pub.publish(msg)
 node.create_timer(0.1, scan)
 threading.Thread(target=rclpy.spin, args=(node,), daemon=True).start()
@@ -163,7 +186,11 @@ try:
     t_wait = time.time()
     ok &= wait(lambda: (state['link'] or {}).get('reason') == 'tracking', 240, 'MPC tracking')
     log(f'MPC tracking after {time.time() - t_wait:.1f} s from enable')
-    fly(25, 'fwd 5')
+    fly(40 if OBST else 25, 'fwd 5')
+    if OBST:
+        log(f'obstacle: pole r={OBST[2]} m at E {OBST[0]:.2f} N {OBST[1]:.2f}; closest approach to its '
+            f'surface {clearance[0]:.2f} m (ROBOT_RADIUS 0.40 + INFLATE_MARGIN 0.20)')
+        ok &= clearance[0] > 0.4
     d = (solo.n - start_ne[0], solo.e - start_ne[1])
     log(f'moved N {d[0]:.2f} E {d[1]:.2f} m -> {math.hypot(*d):.2f} m at bearing '
         f'{math.degrees(math.atan2(d[1], d[0])):.1f} deg (expect ~5 m at {HDG} deg)')
