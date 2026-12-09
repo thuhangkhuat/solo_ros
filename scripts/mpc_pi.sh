@@ -23,7 +23,7 @@ case "${1:-}" in
       echo "!! the Solo is armed: the world origin must latch on the ground. Land and disarm first."; exit 1
     fi
     name=$(date +%Y%m%d_%H%M%S)
-    ssh "$pi" "mkdir -p solo_ros/runs/mpc && docker exec -d solo bash -c '$ros_env && exec ros2 launch \
+    ssh "$pi" "mkdir -p solo_ros/runs/mpc && docker exec -d solo bash -c 'ulimit -c 0 && $ros_env && exec ros2 launch \
       solo_bridge mpc_setpoint.launch.py run_dir:=/ros2_ws/runs/mpc/$name > /ros2_ws/runs/mpc/$name.log 2>&1'"
     echo "started -> Pi:~/solo_ros/runs/mpc/$name (log: $name.log)"
     echo "waiting for the world origin (keep the Solo still, disarmed) ..."
