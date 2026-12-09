@@ -21,12 +21,19 @@ bridge stops receiving cmd_vel and sends hover after cmd_timeout_s (0.5 s).
   H  LOITER      L  LAND         R  RTL
   D  DISARM (refused above 0.3 m rel_alt: it would drop the vehicle)
 
-  q, Ctrl+C  quit (sends zero velocity first)
+  MPC setpoint test (mpc_setpoint.launch.py running on the Pi: bash scripts/mpc_pi.sh start):
+  p         set a goal: "right forward" metres from here, in world axes (nose at takeoff),
+            e.g. "0 5" = 5 m forward; "0 0" = hold here; "c" = clear the goal
+  m         hand control to the MPC (needs GUIDED, armed, ~3 m altitude)
+            any move key, SPACE or x takes control back at once (MPC disabled)
+
+  q, Ctrl+C  quit (sends zero velocity first; disables the MPC if it has control)
 
   Status line also shows the nearest LiDAR return (obs=, side relative to the
   nose) and visible AprilTag ids (tag=) when sensors.launch.py is running.
   An obstacle closer than obstacle_warn_m only prints a warning; it does not brake.
 """
+import json
 import math
 import os
 import select
@@ -41,7 +48,7 @@ from rclpy.executors import SingleThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 
-from geometry_msgs.msg import Twist
+from geometry_msgs.msg import Twist, Vector3
 from sensor_msgs.msg import LaserScan
 from std_msgs.msg import Bool, Float64, String
 from std_srvs.srv import SetBool
@@ -87,6 +94,10 @@ class TeleopKey(Node):
         self.obstacle = None                        # ((range, angle) or None, monotonic time)
         self.too_close = False
         self.tags = None                            # (list of ids, monotonic time)
+        self.mpc = False                            # True: the MPC has control, this node is silent
+        self.mpc_since = 0.0
+        self.mpc_status = None                      # (solo_link status dict, monotonic time)
+        self.sp_status = None                       # (setpoint status dict, monotonic time)
         self.lock = threading.Lock()
 
         self.pub = self.create_publisher(Twist, f'/{v}/cmd_vel', 10)
@@ -107,6 +118,11 @@ class TeleopKey(Node):
         self.cli_mode = self.create_client(SetMode, f'/{v}/set_mode')
         self.cli_arm = self.create_client(SetBool, f'/{v}/arm')
         self.cli_takeoff = self.create_client(Takeoff, f'/{v}/takeoff')
+        self.cli_mpc = self.create_client(SetBool, '/mpc/enable')
+        self.pub_offset = self.create_publisher(Vector3, '/mpc/setpoint_offset', 10)
+        self.create_subscription(String, '/mpc/link_status', self.on_mpc_status, 10)
+        self.create_subscription(String, '/mpc/setpoint_status',
+                                 lambda m: setattr(self, 'sp_status', (json.loads(m.data), time.monotonic())), 10)
         self.create_timer(1.0 / self.rate, self.publish_cmd)
 
     # ------------------------------------------------------------- state
@@ -138,6 +154,16 @@ class TeleopKey(Node):
 
     def on_tags(self, msg):
         self.tags = ([d.id for d in msg.detections], time.monotonic())
+
+    def on_mpc_status(self, msg):
+        status = json.loads(msg.data)
+        self.mpc_status = (status, time.monotonic())
+        # solo_link disables itself on a mode/arming change (pilot pressed Fly, failsafe):
+        # take control back, at zero velocity. Grace period: the status may predate our enable.
+        if self.mpc and not status['enabled'] and time.monotonic() - self.mpc_since > 1.0:
+            self.mpc = False
+            self.stop()
+            say(f'MPC released control ({status["reason"]}) - teleop has control, velocity 0')
 
     @staticmethod
     def fresh(item, timeout=1.0):
@@ -174,6 +200,8 @@ class TeleopKey(Node):
         return east, north, u
 
     def publish_cmd(self):
+        if self.mpc:
+            return                                  # solo_link publishes cmd_vel
         v = self.enu_velocity()
         msg = Twist()
         if v is None:
@@ -214,6 +242,65 @@ class TeleopKey(Node):
             self.call(self.cli_takeoff, Takeoff.Request(altitude=self.takeoff_alt),
                       f'takeoff {self.takeoff_alt:.1f} m')
 
+    # --------------------------------------------------------------- MPC
+    def mpc_on(self):
+        if self.mpc:
+            say('MPC already has control (any move key / SPACE takes it back)')
+            return
+        if not self.cli_mpc.service_is_ready():
+            say('MPC: /mpc/enable not available - start it on the Pi: bash scripts/mpc_pi.sh start')
+            return
+        self.stop()
+        say('MPC enable ...')
+
+        def done(f):
+            if f.exception() is not None:
+                say(f'MPC enable: error {f.exception()}')
+            elif f.result().success:
+                self.mpc_since = time.monotonic()
+                self.mpc = True
+                say('MPC has control - any move key / SPACE / x takes it back')
+            else:
+                say(f'MPC enable FAILED - {f.result().message}')
+        self.cli_mpc.call_async(SetBool.Request(data=True)).add_done_callback(done)
+
+    def mpc_off(self, why):
+        """Take control back now; the teleop command (zero unless a key follows) resumes at once."""
+        if not self.mpc:
+            return
+        self.mpc = False
+        say(f'MPC disabled ({why}) - teleop has control')
+        if self.cli_mpc.service_is_ready():
+            self.cli_mpc.call_async(SetBool.Request(data=False))
+
+    def set_goal(self, text):
+        words = text.replace(',', ' ').split()
+        if not words:
+            say('goal unchanged')
+            return
+        if words[0].lower() == 'c':
+            self.pub_offset.publish(Vector3(x=math.nan, y=0.0, z=0.0))
+            say('goal cleared (MPC hovers)')
+            return
+        try:
+            right, fwd = float(words[0]), float(words[1])
+        except (ValueError, IndexError):
+            say('goal: type two numbers "right forward" in metres, e.g. "0 5"')
+            return
+        self.pub_offset.publish(Vector3(x=right, y=fwd, z=0.0))
+        say(f'goal request: right {right:+.1f} m, forward {fwd:+.1f} m (see sp= in the status line)')
+
+    def mpc_text(self):
+        if not self.fresh(self.mpc_status, 2.0):
+            return ''
+        s = self.mpc_status[0]
+        text = f' | MPC {"ON " if self.mpc else "off"} {s["reason"]}'
+        if self.fresh(self.sp_status, 2.0):
+            sp = self.sp_status[0]
+            text += (' sp=none' if sp['goal'] is None else
+                     f' sp={sp.get("distance", float("nan")):.1f}m')
+        return text
+
     def status(self):
         with self.lock:
             f, l, u = self.fwd, self.left, self.up
@@ -229,7 +316,7 @@ class TeleopKey(Node):
                'tag=' + (','.join(map(str, self.tags[0])) or 'none'))
         return (f'{self.vehicle} link={"OK " if self.link_ok else "LOST"} {self.mode or "?":9s} '
                 f'{"ARMED" if self.armed else "disarmed"} alt={alt} hdg={hdg} | {obs} {tag} | '
-                f'{self.frame} fwd={f:+.2f} left={l:+.2f} up={u:+.2f}')
+                f'{self.frame} fwd={f:+.2f} left={l:+.2f} up={u:+.2f}' + self.mpc_text())
 
 
 def clamp(v, lim):
@@ -266,9 +353,23 @@ def main(args=None):
                 if key == 'q':
                     break
                 if key in MOVES:
+                    node.mpc_off(f'key {key}')
                     node.move(key)
                 elif key in (' ', 'x'):
+                    node.mpc_off('SPACE')
                     node.stop()
+                elif key == 'm':
+                    node.mpc_on()
+                elif key == 'p':
+                    termios.tcsetattr(sys.stdin, termios.TCSADRAIN, settings)   # line input
+                    with _print_lock:
+                        sys.stdout.write('\r\033[K')
+                    try:
+                        text = input('goal "right forward" m (0 0 = here, c = clear, Enter = cancel): ')
+                    except EOFError:
+                        text = ''
+                    tty.setcbreak(sys.stdin.fileno())
+                    node.set_goal(text)
                 elif key == 'b':
                     if any((node.fwd, node.left, node.up)):
                         say('stop (SPACE) before changing frame')
@@ -287,6 +388,7 @@ def main(args=None):
         pass
     finally:
         termios.tcsetattr(sys.stdin, termios.TCSADRAIN, settings)
+        node.mpc_off('teleop quit')
         node.stop()
         node.publish_zero()
         print('\nteleop_key: stopped (bridge keeps hovering while GUIDED)')
