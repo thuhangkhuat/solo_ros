@@ -1,0 +1,87 @@
+# solo_ros - ROS 2 Humble trên Raspberry Pi cho 3DR Solo
+
+Một container `solo` chứa: `solo_bridge` (ROS 2 <-> relay text trên i.MX6 qua `/dev/ttyAMA0`),
+driver LiDAR LD19 (`/dev/ld19`) và camera C270 + AprilTag (`/dev/c270`). Image `solo_viz` (tùy chọn) để mở RViz trên màn hình Pi.
+
+## Cài đặt lần đầu
+```bash
+bash scripts/install_docker.sh                 # rồi đăng xuất / đăng nhập lại
+sudo cp udev/99-ld19.rules udev/99-c270.rules /etc/udev/rules.d/ && sudo udevadm control --reload && sudo udevadm trigger
+cp .env.example .env                        # sửa ROS_PEERS (xem bên dưới)
+docker compose build
+docker compose up -d
+```
+
+## Tự khởi động
+Container tự lên khi Pi bật (`restart: unless-stopped`) và chạy `docker/autostart.sh`:
+build lại `solo_bridge` + `solo_mpc_hardware` từ `src/` (~2 s, không cần mạng), rồi launch
+những gì `AUTOSTART` trong `.env` liệt kê (mặc định `sensors,bridge`; để trống = không chạy gì).
+Log: `runs/autostart/{build,sensors,bridge}.log`.
+```bash
+docker logs solo                       # autostart đã chạy gì
+tail -f runs/autostart/bridge.log
+docker compose stop                    # tắt hẳn (không tự lên lại tới khi `docker compose up -d`)
+docker compose restart                 # chạy lại sau khi sửa code trong src/
+```
+Đang bật autostart thì **không** launch lại sensors/bridge bằng tay (trùng thiết bị). Teleop vẫn chạy tay:
+`docker exec -it solo bash` -> `ros2 run solo_bridge teleop_key`.
+
+## Chạy node bằng tay (khi AUTOSTART= trống; mỗi node một terminal)
+```bash
+docker exec -it solo bash
+ros2 launch solo_bridge bridge.launch.py    # Solo
+ros2 launch solo_bridge ld19.launch.py      # LiDAR (z:= yaw:= cho vị trí lắp)
+ros2 launch solo_bridge camera.launch.py    # C270 + AprilTag -> /solo3/camera/detections
+```
+Đang GUIDED / bay: luôn Ctrl+C bridge trước khi `docker compose down`.
+
+## MPC (solo_mpc_hardware)
+MPC chạy trong cùng container `solo`, nói chuyện với Solo chỉ qua các topic `/<SOLO_NAME>/*` của bridge (con này: `/solo3/*`).
+Package `ros2_ws/src/solo_mpc_hardware` và `docker/mpc-py310-aarch64.lock` được **sinh tự động** từ repo
+mô phỏng (`python3 scripts/export_hardware.py` trong `mpc_gz`), không sửa tay ở đây.
+```bash
+docker compose build        # lần đầu lâu hơn: pycddlib, pydecomp biên dịch trên Pi
+docker exec -it solo bash
+ros2 launch solo_mpc_hardware controller.launch.py
+```
+Log build có dòng `MPC numerical imports OK` là thư viện số đã sẵn sàng. Log MPC ghi vào `runs/`;
+kernel numba biên dịch lần đầu được giữ trong volume `numba-cache`.
+
+## Discovery (multicast + unicast)
+`ROS_PEERS` trong `.env` liệt kê IP của Pi và các laptop. Entrypoint sinh
+`/tmp/fastdds_peers.xml`: giữ multicast LAN + localhost, thêm unicast tới các IP đó.
+Đổi `.env` -> `docker compose up -d` -> trong shell: `ros2 daemon stop`.
+
+Laptop (cùng ROS_DOMAIN_ID):
+```bash
+bash docker/fastdds_profile.sh "100.122.236.5,<ip-laptop>" > ~/fastdds_peers.xml
+export FASTRTPS_DEFAULT_PROFILES_FILE=~/fastdds_peers.xml
+export ROS_DOMAIN_ID=0
+ros2 daemon stop && ros2 topic list
+```
+
+## RViz trên màn hình Pi
+```bash
+xhost +local:
+docker compose --profile viz build rviz
+docker compose --profile viz up rviz
+```
+
+## Camera C270 + AprilTag
+Mọi topic và frame đều mang tên xe `SOLO_NAME` (con này `solo3`), để nhiều Solo dùng chung một mạng ROS:
+Pipeline: `/solo3/camera/image_raw` -> `rectify` -> `/solo3/camera/image_rect` -> `apriltag` ->
+`/solo3/camera/detections` + TF `solo3/camera_optical -> solo3/tag36h11:<id>`; TF tĩnh
+`solo3/base_link -> solo3/camera_optical`. LiDAR: `/solo3/scan`, TF `solo3/base_link -> solo3/base_laser`.
+(mặc định camera nhìn thẳng xuống, mép trên ảnh hướng về mũi).
+
+- Kích thước tag: `size` trong `config/apriltag.yaml` (cạnh ô đen, mét).
+- Camera mặc định chạy driver OpenCV `c270_camera` ở 10 Hz (`fps:=` để đổi). Driver v4l2 không đặt được FPS.
+- Calibrate lại (cần `ros2 launch solo_bridge camera.launch.py driver:=v4l2` để COMMIT ghi được vào yaml):
+```bash
+xhost +local:
+docker compose --profile viz run --name calib rviz \
+  ros2 run camera_calibration cameracalibrator --size 8x6 --square 0.025 \
+  --ros-args -r image:=/solo3/camera/image_raw -p camera:=/solo3/camera
+# CALIBRATE -> COMMIT (ghi vào config/c270_640x480.yaml) hoặc SAVE rồi:
+docker cp calib:/tmp/calibrationdata.tar.gz . && docker rm calib
+```

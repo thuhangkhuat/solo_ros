@@ -1,0 +1,33 @@
+# Outdoor flight area for the real Solo. Obstacles come only from the LD19 map.
+# The world origin latches where the Solo sits before takeoff (solo_link) and
+# that point becomes `starts[0]`, so the field extends 49 m along world +x and
+# +y from the takeoff spot. World +y is the Solo's nose at takeoff
+# (solo_link.field_yaw_deg: takeoff_heading in solo.yaml): face the nose along
+# the field before arming.
+# The geofence (solo_link) hovers the Solo 1 m outside these bounds.
+description: real Solo outdoors, 50 x 50 m field, takeoff at its (1, 1) corner
+world_name: field
+xlim: [0, 50]
+ylim: [0, 50]
+viewing_radius: 0.8     # C270 square FOV at 3 m: 3 tan(16.5 deg) - 0.168/2 (docs/C270_CAMERA.md)
+tar_max_speed: 0.6
+
+starts:                 # [x, y, z]: z must equal flight_altitude
+  - [1, 1, 3]
+
+target:
+  waypoints:            # loader requirement only; the target comes from AprilTag detections
+    - [45, 45]
+
+obstacles:
+  rects: []
+  circles: []
+
+params:
+  GRID_RESOLUTION: 0.15
+  LOCAL_PLAN_RADIUS: 10
+  UNKNOWN_POLICY: optimistic
+  UNKNOWN_COST: 1.5
+  TARGET_REPLAN_THRESHOLD: 0.6
+  PATH_DEVIATION_THRESHOLD: 1.0
+  GRID_CELLS: []  # no followers

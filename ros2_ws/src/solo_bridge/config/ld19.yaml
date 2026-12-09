@@ -1,0 +1,12 @@
+/**:
+  ros__parameters:
+    product_name: LDLiDAR_LD19
+    topic_name: scan           # relative: /<vehicle>/scan
+    frame_id: base_laser       # overridden to <vehicle>/base_laser by ld19.launch.py
+    port_name: /dev/ld19
+    port_baudrate: 230400
+    laser_scan_dir: true             # true = counter-clockwise (ROS convention)
+    # Zero out ranges inside [angle_crop_min, angle_crop_max] deg, e.g. to mask legs/props
+    enable_angle_crop_func: false
+    angle_crop_min: 135.0
+    angle_crop_max: 225.0

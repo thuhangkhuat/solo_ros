@@ -1,0 +1,4 @@
+float32 altitude   # m, relative to home
+---
+bool success
+string message

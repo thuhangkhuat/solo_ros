@@ -1,0 +1,66 @@
+# Settings come from .env next to this file (copy .env.example to .env).
+
+x-ros-env: &ros-env
+  ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-0}
+  ROS_PEERS: ${ROS_PEERS:-}                              # unicast peers, e.g. Tailscale IPs
+  FASTRTPS_DEFAULT_PROFILES_FILE: /tmp/fastdds_peers.xml  # written by the entrypoint
+
+services:
+  solo:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    image: solo_ros:humble
+    container_name: solo
+    # Starts with the Pi and launches what AUTOSTART in .env lists (docker/autostart.sh);
+    # logs in runs/autostart/. Anything else in its own shell:
+    #   docker exec -it solo bash -> ros2 run solo_bridge teleop_key
+    #   docker exec -it solo bash -> ros2 launch solo_mpc_hardware solo.launch.py
+    command: ["/autostart.sh"]
+    init: true                # tini as PID 1: forwards docker stop to autostart.sh
+    stop_grace_period: 20s    # bridge shutdown: hover, then LOITER if GUIDED + armed
+    network_mode: host        # DDS reachable from other machines (laptop/GCS)
+    ipc: host
+    restart: unless-stopped   # back up after a reboot or crash; `docker compose stop` keeps it down
+    # Share the host /dev instead of fixed `devices:` entries, so the container still starts
+    # when the LiDAR is unplugged and sees it again after a replug. The cgroup rules allow
+    # only serial and camera devices: 188 = ttyUSB (LD19 adapter), 204 = ttyAMA (Solo link),
+    # 81 = video4linux (C270). Check majors with `ls -l /dev/ttyUSB0 /dev/ttyAMA0 /dev/video0`
+    # (first number before the comma).
+    volumes:
+      - /dev:/dev
+      - ./ros2_ws/src:/ros2_ws/src   # edit .py / yaml on the Pi, then Ctrl+C and relaunch the node
+      - ./docker/autostart.sh:/autostart.sh:ro  # mounted, so changes need no image rebuild (offline Pi)
+      - ./runs:/ros2_ws/runs         # MPC logs (--run-dir /ros2_ws/runs/<name>)
+      - numba-cache:/var/cache/numba # MPC planner kernels compiled once, kept across restarts
+    device_cgroup_rules:
+      - 'c 188:* rmw'
+      - 'c 204:* rmw'
+      - 'c 81:* rmw'
+    environment:
+      <<: *ros-env
+      SOLO_NAME: ${SOLO_NAME:-solo3}           # topics /<SOLO_NAME>/... (solo1, solo2, solo3)
+      AUTOSTART: ${AUTOSTART-sensors,bridge}   # set AUTOSTART= (empty) in .env to start nothing
+
+  rviz:
+    profiles: ["viz"]         # only started with `docker compose --profile viz up rviz`
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.viz
+    image: solo_viz:humble
+    container_name: solo_rviz
+    network_mode: host
+    ipc: host
+    devices:
+      - /dev/dri:/dev/dri     # Pi GPU for OpenGL
+    environment:
+      <<: *ros-env
+      DISPLAY: ${DISPLAY:-:0}
+      QT_X11_NO_MITSHM: "1"
+      # LIBGL_ALWAYS_SOFTWARE: "1"   # uncomment if RViz shows a black window or GL errors
+    volumes:
+      - /tmp/.X11-unix:/tmp/.X11-unix
+      - ./rviz:/rviz          # saved .rviz configs live here
+
+volumes:
+  numba-cache:

@@ -1,0 +1,10 @@
+# colcon build products
+ros2_ws/build/
+ros2_ws/install/
+ros2_ws/log/
+# logs, bags, MPC runs
+runs/
+# per-machine settings (the Pi keeps its own)
+.env
+__pycache__/
+*.pyc

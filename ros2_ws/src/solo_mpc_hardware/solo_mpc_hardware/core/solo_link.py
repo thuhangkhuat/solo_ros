@@ -1,0 +1,128 @@
+"""3DR Solo through solo_bridge: EKF fix -> world state, MPC plan -> velocity command.
+
+The Solo's text relay reports the EKF's global position, ENU velocity and compass
+heading, and accepts only velocity commands (no yaw, no position setpoints).
+`world` is the controller's map frame: its origin is placed so the vehicle's
+latched start position equals the scenario start, rotated by `field_yaw` (angle
+of world +x counter-clockwise from east). No ROS imports; see solo_link_node.
+"""
+
+import math
+
+import numpy as np
+
+from .references import sample_trajectory
+
+# WGS-84
+_A = 6378137.0
+_E2 = 6.69437999014e-3
+
+
+def rotation(yaw):
+    c, s = math.cos(yaw), math.sin(yaw)
+    return np.array([[c, -s], [s, c]])
+
+
+class LocalFrame:
+    """Flat-earth ENU tangent plane around a latched fix, mapped into `world`."""
+
+    def __init__(self, lat0, lon0, world_start, field_yaw=0.0):
+        self.lat0, self.lon0, self.field_yaw = float(lat0), float(lon0), float(field_yaw)
+        self.world_start = np.asarray(world_start, float)[:2]
+        lat = math.radians(self.lat0)
+        w = math.sqrt(1 - _E2 * math.sin(lat) ** 2)
+        self.north_per_rad = _A * (1 - _E2) / w ** 3            # meridian radius
+        self.east_per_rad = _A / w * math.cos(lat)              # parallel radius
+        self.to_world_rotation = rotation(-self.field_yaw)
+
+    def enu(self, lat, lon):
+        return np.array([math.radians(lon - self.lon0) * self.east_per_rad,
+                         math.radians(lat - self.lat0) * self.north_per_rad])
+
+    def position(self, lat, lon):
+        return self.world_start + self.to_world_rotation @ self.enu(lat, lon)
+
+    def vector_to_world(self, enu_xy):
+        return self.to_world_rotation @ np.asarray(enu_xy, float)[:2]
+
+    def vector_to_enu(self, world_xy):
+        return rotation(self.field_yaw) @ np.asarray(world_xy, float)[:2]
+
+    def yaw(self, heading_deg):
+        """Compass heading (deg clockwise from north) -> world yaw (rad, CCW from world +x)."""
+        yaw = math.pi / 2 - math.radians(heading_deg) - self.field_yaw
+        return math.atan2(math.sin(yaw), math.cos(yaw))
+
+
+def takeoff_field_yaw(headings_deg):
+    """field_yaw putting world +y along the mean (circular) heading: the nose at takeoff.
+
+    The camera's square footprint turns with the nose and the relay cannot
+    command yaw, so aligning world axes with the parked heading keeps it
+    aligned with the controller's world-axis viewing box.
+    """
+    angles = np.radians(np.asarray(headings_deg, float))
+    heading = math.atan2(np.sin(angles).mean(), np.cos(angles).mean())
+    return -heading
+
+
+def yaw_quaternion(yaw):
+    """Level attitude: the relay reports no roll or pitch."""
+    return np.array([0.0, 0.0, math.sin(yaw / 2), math.cos(yaw / 2)])
+
+
+class OriginLatch:
+    """Mean of the first `samples` fixes on the ground; fixed once complete."""
+
+    def __init__(self, samples):
+        self.samples = max(1, int(samples))
+        self.fixes = []
+
+    @property
+    def ready(self):
+        return len(self.fixes) >= self.samples
+
+    def add(self, lat, lon):
+        if not self.ready and math.isfinite(lat) and math.isfinite(lon):
+            self.fixes.append((lat, lon))
+        return self.ready
+
+    def origin(self):
+        return tuple(np.mean(self.fixes, axis=0)) if self.ready else None
+
+    def reset(self):
+        self.fixes = []
+
+
+def altitude_rate(z, settings):
+    return float(np.clip(settings["altitude_kp"] * (settings["flight_altitude"] - z),
+                         -settings["vertical_speed_limit"], settings["vertical_speed_limit"]))
+
+
+def velocity_command(points, elapsed, position, settings, cfg, link):
+    """World velocity [vx, vy, vz] and the reason; anything but "tracking" is a hover.
+
+    The plan is sampled at its own time; the velocity feed-forward is corrected
+    towards the planned position, since the relay has no position setpoints.
+    Altitude is held at flight_altitude in every case.
+    """
+    hover = np.array([0.0, 0.0, altitude_rate(position[2], settings)])
+    if points is None or not 0 <= elapsed <= settings["command_timeout_sim"]:
+        return hover, "expired_command"
+    try:
+        xy, vxy, _ = sample_trajectory(points, elapsed)
+    except ValueError:
+        return hover, "invalid_command"
+    xmin, ymin, xmax, ymax = cfg["WORLD_BOUNDS"]
+    margin = link["geofence_margin"]
+    if not (xmin - margin <= position[0] <= xmax + margin and ymin - margin <= position[1] <= ymax + margin):
+        return hover, "outside_geofence"
+    error = xy - position[:2]
+    if np.linalg.norm(error) > link["max_tracking_error"]:
+        return hover, "tracking_error"
+    velocity = vxy + link["tracking_kp"] * error
+    limit = cfg["VMAX"] + link["command_speed_margin"]
+    speed = np.linalg.norm(velocity)
+    if speed > limit:
+        velocity *= limit / speed
+    return np.array([*velocity, hover[2]]), "tracking"

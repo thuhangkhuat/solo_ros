@@ -1,0 +1,12 @@
+# RViz for viewing topics on a monitor plugged into the Pi (separate image, not used in flight)
+FROM ros:humble-ros-base-jammy
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      ros-humble-rviz2 ros-humble-camera-calibration ros-humble-image-transport-plugins \
+    && rm -rf /var/lib/apt/lists/*
+# Same entrypoint as the main image so RViz uses the same discovery profile
+COPY docker/entrypoint.sh /entrypoint.sh
+COPY docker/fastdds_profile.sh /usr/local/bin/fastdds_profile.sh
+RUN chmod +x /entrypoint.sh /usr/local/bin/fastdds_profile.sh
+ENTRYPOINT ["/entrypoint.sh"]
+CMD ["rviz2"]

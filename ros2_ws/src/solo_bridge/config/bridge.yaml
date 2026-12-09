@@ -1,0 +1,14 @@
+/**:
+  ros__parameters:
+    port: /dev/ttyAMA0
+    baud: 921600
+
+    cmd_frame: ENU          # frame of the Twist on /<vehicle>/cmd_vel: ENU (ROS standard) or NED
+    tx_rate_hz: 10.0        # rate of the V,... stream to the relay
+    cmd_timeout_s: 0.5      # no new cmd_vel within this time -> send V,0,0,0
+    link_timeout_s: 1.0     # no P line within this time -> link reported lost
+    max_speed_xy: 2.0       # m/s
+    max_speed_z: 1.0        # m/s
+    max_takeoff_alt: 10.0   # m
+    takeoff_timeout: 20.0   # s: no V lines until 90% of the takeoff altitude or this timeout
+    shutdown_mode: LOITER   # on shutdown while GUIDED+armed: hold, then switch to this mode ("" = no change)

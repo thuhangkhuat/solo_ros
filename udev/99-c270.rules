@@ -1,0 +1,4 @@
+# Stable name /dev/c270 for the Logitech C270 (046d:0825).
+# The camera creates two nodes (capture + metadata); index 0 is the capture node.
+# Check with: udevadm info -a -n /dev/video0 | grep -E 'idVendor|idProduct|index' | head
+SUBSYSTEM=="video4linux", ATTRS{idVendor}=="046d", ATTRS{idProduct}=="0825", ATTR{index}=="0", SYMLINK+="c270", MODE="0666"

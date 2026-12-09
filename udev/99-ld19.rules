@@ -1,0 +1,4 @@
+# Stable name /dev/ld19 for the LD19 USB adapter (usually a CP2102: 10c4:ea60).
+# Check yours with: udevadm info -a -n /dev/ttyUSB0 | grep -E 'idVendor|idProduct|serial' | head
+# If another device uses the same chip, add ATTRS{serial}=="..." to tell them apart.
+SUBSYSTEM=="tty", ATTRS{idVendor}=="10c4", ATTRS{idProduct}=="ea60", SYMLINK+="ld19", MODE="0666"
