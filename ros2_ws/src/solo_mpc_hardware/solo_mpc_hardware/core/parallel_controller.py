@@ -46,7 +46,11 @@ def vehicle_worker(connection, name, names, cfg):
     try:
         controller = TeamController(names, cfg, local_names=[name])
         grid = controller.planners[name].gmap
-        connection.send({"phase": "ready", "pid": os.getpid(), "vehicle": name})
+        # First IPOPT solve of a process can segfault on the Pi (see MPCProblem.warm_up);
+        # take that hit here, before "ready", where the parent can respawn us.
+        warm_ok = controller.solvers[name].warm_up()
+        connection.send({"phase": "ready", "pid": os.getpid(), "vehicle": name,
+                         "warm_up_ok": bool(warm_ok)})
         while True:
             job = connection.recv()
             phase, cycle = job["phase"], job["cycle"]
@@ -104,25 +108,48 @@ class ParallelTeamController(TeamController):
         self.closed = False
         self._cycle_lock = threading.Lock()
         self.planners = {n: SimpleNamespace(gmap=MapSnapshot(cfg)) for n in names}
-        context = mp.get_context("spawn")
+        self._context = mp.get_context("spawn")
         try:
             for n in names:
-                parent, child = context.Pipe()
-                process = context.Process(
-                    target=vehicle_worker, args=(child, n, self.names, self.cfg),
-                    name=f"mpc-{n}", daemon=True,
-                )
-                process.start()
-                child.close()
-                self.workers[n] = Worker(process, parent)
-            ready = self._collect(set(names), "ready", None, startup_timeout)
-            for n, message in ready.items():
-                self.workers[n].pid = message.get("pid")
-                if "error" in message:
-                    raise RuntimeError(f"{n}: worker initialization failed: {message['error']}")
+                self._spawn(n)
+            pending = set(names)
+            for attempt in range(1, self.STARTUP_ATTEMPTS + 1):
+                ready = self._collect(pending, "ready", None, startup_timeout)
+                retry = set()
+                for n, message in ready.items():
+                    error = message.get("error")
+                    if error is None:
+                        self.workers[n].pid = message.get("pid")
+                        continue
+                    # A worker that died (native crash during warm-up) is respawned;
+                    # a Python exception or a timeout is a real configuration error.
+                    if error.startswith("worker_disconnected") and attempt < self.STARTUP_ATTEMPTS:
+                        print(f"[parallel_controller] {n}: worker died during startup "
+                              f"(attempt {attempt}/{self.STARTUP_ATTEMPTS}), respawning",
+                              flush=True)
+                        retry.add(n)
+                    else:
+                        raise RuntimeError(f"{n}: worker initialization failed: {error}")
+                if not retry:
+                    break
+                for n in retry:
+                    self._spawn(n)
+                pending = retry
         except BaseException:
             self.close()
             raise
+
+    STARTUP_ATTEMPTS = 8   # first-solve crash is ~30-50% per process; 8 straight is ~0.1-0.4%
+
+    def _spawn(self, n):
+        parent, child = self._context.Pipe()
+        process = self._context.Process(
+            target=vehicle_worker, args=(child, n, self.names, self.cfg),
+            name=f"mpc-{n}", daemon=True,
+        )
+        process.start()
+        child.close()
+        self.workers[n] = Worker(process, parent)
 
     def _disable(self, name, reason):
         worker = self.workers[name]

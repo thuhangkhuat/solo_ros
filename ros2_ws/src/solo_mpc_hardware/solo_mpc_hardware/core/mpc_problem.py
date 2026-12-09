@@ -307,6 +307,36 @@ class MPCProblem:
         finally:
             self.solve_times.append(time.perf_counter() - t0)
 
+    def warm_up(self):
+        """Solve one small feasible problem, then forget it (warm starts, statistics).
+
+        On the Pi (casadi 3.7.2 aarch64 wheel) the first IPOPT solve of a process
+        segfaults in ~30-50% of processes, whatever the inputs (inside the bundled
+        OpenBLAS dtrsm, via MUMPS); a process whose first solve succeeded has not
+        crashed again. Doing that first solve at startup moves the risk from the
+        first control cycle in flight to process start, where it can be retried.
+        """
+        cfg, H = self.cfg, self.cfg["HORIZON_LENGTH"]
+        x0_, y0_, x1_, y1_ = cfg["WORLD_BOUNDS"]
+        c = np.array([(x0_ + x1_) / 2, (y0_ + y1_) / 2])
+        half = float(cfg.get("CORRIDOR_BOX", 1.5))
+        A = np.array([[1.0, 0.0], [-1.0, 0.0], [0.0, 1.0], [0.0, -1.0]])
+        b = np.array([c[0] + half, -(c[0] - half), c[1] + half, -(c[1] - half)])
+        x0 = np.r_[c, 0.0, 0.0, 0.0, 0.0]
+        goal = c + np.array([0.5, 0.0])
+        far = np.tile(c + np.array([1e3, 1e3]), (H + 1, 1))   # neighbours out of range
+        ok, _, _ = self.solve(
+            x0=x0, A_hard=A, b_hard=b, A_cost=A, b_cost=b, use_corr_cost=True,
+            others=[far] * self.n_others, nb_flags=[0.0] * self.n_others,
+            tgt=goal, w_search=0.0, slot=c, w_slot=0.0, leader=1.0, ref=goal,
+            trk_goal=goal, s_ref=1.0, X_init=np.tile(x0, (H + 1, 1)), U_init=np.zeros((H, 2)))
+        self.last_backup = self._bk_init = None
+        self.solve_times.clear()
+        self.n_fail = self.n_fallback = 0
+        if self.fallback is not None:
+            self.fallback.warm_up()
+        return ok
+
     def _solve(self, x0, A_hard, b_hard, A_cost, b_cost, use_corr_cost, others, nb_flags,
                tgt, w_search, slot, w_slot, leader, ref, trk_goal, s_ref,
                X_init, U_init, w_tra=None):
