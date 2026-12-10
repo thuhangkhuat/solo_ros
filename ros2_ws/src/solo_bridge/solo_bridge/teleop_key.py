@@ -25,7 +25,8 @@ bridge stops receiving cmd_vel and sends hover after cmd_timeout_s (0.5 s).
   p         set a goal: "right forward" metres from here, in world axes (nose at takeoff),
             e.g. "0 5" = 5 m forward; "0 0" = hold here; "c" = clear the goal
   m         hand control to the MPC (needs GUIDED, armed; setpoint test: 1.0-3.5 m, the altitude at m is held;
-            tracking: flight_altitude +-0.5 m and the tag in view - status shows TAG fwd/right)
+            tracking: any altitude above 0.5 m, the altitude at m is held; press m only once the
+            status shows TAG fwd/right (h = camera-measured height over the tag, not the barometer))
             any move key, SPACE or x takes control back at once (MPC disabled)
 
   q, Ctrl+C  quit (sends zero velocity first; disables the MPC if it has control)
@@ -305,7 +306,8 @@ class TeleopKey(Node):
                      f' sp={sp.get("distance", float("nan")):.1f}m')
         if self.fresh(self.tag_status, 2.0):
             tg = self.tag_status[0]
-            text += (f' TAG fwd={tg["fwd"]:+.2f} right={tg["right"]:+.2f} ids={",".join(map(str, tg.get("tags", [])))}'
+            text += (f' TAG fwd={tg["fwd"]:+.2f} right={tg["right"]:+.2f} h={tg["height_below"]:.2f}'
+                     f' ids={",".join(map(str, tg.get("tags", [])))}'
                      if tg['seen'] else
                      f' TAG - ({tg.get("problem") or "lost"})')
         return text

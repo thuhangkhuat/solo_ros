@@ -23,8 +23,8 @@ case "${1:-}" in
     launch="mpc_$test.launch.py"; args=""
     case "$test" in
       setpoint) ready="take off by RC to 1.0-3.5 m (MPC holds the altitude at m), G, then in teleop: p (goal), m (MPC)" ;;
-      track)    ready="take off by RC to 2.0-3.0 m (MPC flies at 2.5 m), G, tag in view (teleop shows TAG), m" ;;
-      track2m)  ready="take off by RC to 1.5-2.5 m (MPC flies at 2.0 m), G, tag in view (teleop shows TAG), m"
+      track)    ready="take off by RC to ~2.5 m (MPC holds the altitude at m), over the robot until teleop shows TAG, G, m" ;;
+      track2m)  ready="take off by RC to ~2.0 m (MPC holds the altitude at m), over the robot until teleop shows TAG, G, m"
                 launch=mpc_track.launch.py; cfg=/ros2_ws/install/solo_bridge/share/solo_bridge/config
                 args="settings:=$cfg/mpc_track_2m.yaml scenario:=$cfg/mpc_field_track_2m.yaml" ;;
       *) echo "unknown test '$test' (setpoint|track|track2m)"; exit 1 ;;

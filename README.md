@@ -47,6 +47,8 @@ ros2 launch solo_mpc_hardware controller.launch.py
 Log build có dòng `MPC numerical imports OK` là thư viện số đã sẵn sàng. Log MPC ghi vào `runs/`;
 kernel numba biên dịch lần đầu được giữ trong volume `numba-cache`.
 
+Hướng dẫn bay từng bước cho cả 2 test (người lái, lấy lại quyền, sự cố): [docs/huong_dan_bay_mpc.md](docs/huong_dan_bay_mpc.md).
+
 ### Test MPC setpoint (bay tới 1 điểm cố định, chưa tracking)
 Phần riêng của test nằm trong `solo_bridge` (`mpc_setpoint.py`, `launch/mpc_setpoint.launch.py`,
 `config/mpc_setpoint.yaml` kế thừa `solo_mpc_hardware/config/solo.yaml`), vì `solo_mpc_hardware` bị
@@ -77,7 +79,8 @@ Sim, robot 0.3 m/s: 2.5 m giữ tag cả khi rẽ 90°; 2.0 m giữ được khi
 ```bash
 # 1. Solo dưới đất, DISARM, mũi = "tiến"; camera + apriltag_ros đang chạy
 bash scripts/mpc_pi.sh start track    # hoặc: start track2m (2.0 m)
-# 2. cất cánh bằng tay lên 2.5 m (+-0.5 m; track2m: 2.0 m), giữ phía trên robot đứng yên,
+# 2. cất cánh bằng tay lên ~2.5 m (track2m ~2.0 m; không giới hạn độ cao, MPC giữ độ cao lúc bấm m;
+#    xem tag trong RViz / teleop "TAG h=" = độ cao thật camera đo tới tag), giữ phía trên robot đứng yên,
 #    teleop hiện "TAG fwd=.. right=.." -> G -> m. Drone canh tag vào giữa ảnh, SAU ĐÓ mới cho robot chạy.
 #    Mất tag > 8 s: solo_link hover (target_unavailable); phím / SPACE lấy lại quyền như test setpoint
 bash scripts/mpc_pi.sh status         # trạng thái solo_link + tag (seen, age, fwd/right so với camera)
