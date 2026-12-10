@@ -24,7 +24,7 @@ bridge stops receiving cmd_vel and sends hover after cmd_timeout_s (0.5 s).
   MPC setpoint test (mpc_setpoint.launch.py running on the Pi: bash scripts/mpc_pi.sh start):
   p         set a goal: "right forward" metres from here, in world axes (nose at takeoff),
             e.g. "0 5" = 5 m forward; "0 0" = hold here; "c" = clear the goal
-  m         hand control to the MPC (needs GUIDED, armed, flight altitude +-0.5 m: 1.0-2.0 m in the setpoint test)
+  m         hand control to the MPC (needs GUIDED, armed, 1.0-3.5 m in the setpoint test; the altitude at m is held)
             any move key, SPACE or x takes control back at once (MPC disabled)
 
   q, Ctrl+C  quit (sends zero velocity first; disables the MPC if it has control)
