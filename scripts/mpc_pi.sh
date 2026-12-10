@@ -31,7 +31,7 @@ case "${1:-}" in
       sleep 2
       if ssh "$pi" "grep -q 'world origin latched' solo_ros/runs/mpc/$name.log"; then
         ssh "$pi" "grep -a 'world origin latched' solo_ros/runs/mpc/$name.log | sed 's/\x1b\[[0-9;]*m//g' | tail -1"
-        echo "ready: take off by RC to ~3 m, G, then in teleop: p (goal), m (MPC)"; exit 0
+        echo "ready: take off by RC to ~1.5 m (1.0-2.0), G, then in teleop: p (goal), m (MPC)"; exit 0
       fi
       ssh "$pi" "grep -aiE -m5 'error|traceback' solo_ros/runs/mpc/$name.log" && { echo "!! see: mpc_pi.sh log"; exit 1; }
     done

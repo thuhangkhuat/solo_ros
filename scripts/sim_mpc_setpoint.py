@@ -9,7 +9,7 @@ and the fake vehicle "simsolo"). Takes ~1 min; prints RESULT: OK / FAILED:
 
 
 fake Solo relay (pty) <-> solo_bridge <-> solo_link + controller + setpoint (setpoint.launch.py)
-Scenario: on the ground (origin latches) -> GUIDED, ARM -> "RC" climb to 3 m ->
+Scenario: on the ground (origin latches) -> GUIDED, ARM -> "RC" climb to SIM_ALT (default 1.5 m = flight_altitude) ->
 goal fwd 5 m -> enable MPC -> goal right -3 m -> SPACE equivalent (disable).
 """
 import json, math, os, pty, select, subprocess, sys, threading, time, tty
@@ -26,6 +26,7 @@ from solo_interfaces.srv import SetMode
 V = 'simsolo'
 OUT = sys.argv[1]
 HDG = 30.0                               # nose 30 deg clockwise from north
+SIM_ALT = float(os.environ.get('SIM_ALT', 1.5))  # RC climb height; must match flight_altitude
 # Optional fake obstacle, a vertical pole: SIM_OBSTACLE="fwd,right,radius" in metres from the
 # spot where the first goal is set (takeoff axes: fwd = nose), e.g. "2.5,0,0.4" = mid-way on the 5 m leg
 OBST = None
@@ -60,8 +61,8 @@ class Solo:
             self.armed = 0; write('A,400,0')
 
     def step(self, dt):
-        if self.armed and self.alt < 2.95 and self.mode != 'GUIDED_HOLD':
-            want = [0.0, 0.0, -0.6]       # RC climb to 3 m (V lines ignored while climbing)
+        if self.armed and self.alt < SIM_ALT - 0.05 and self.mode != 'GUIDED_HOLD':
+            want = [0.0, 0.0, -0.6]       # RC climb (V lines ignored while climbing)
         elif self.armed and self.mode == 'GUIDED' and time.time() - self.cmd_t < 3.0:
             want = self.cmd
         else:
@@ -171,7 +172,7 @@ try:
     log(f'origin latched, pose {world()}')
     log('set_mode GUIDED: %s' % call(node.create_client(SetMode, f'/{V}/set_mode'), SetMode.Request(mode='GUIDED')).success)
     log('arm: %s' % call(node.create_client(SetBool, f'/{V}/arm'), SetBool.Request(data=True)).success)
-    ok &= wait(lambda: solo.alt >= 2.95, 30, 'climb to 3 m')
+    ok &= wait(lambda: solo.alt >= SIM_ALT - 0.05, 30, f'climb to {SIM_ALT} m')
     log(f'at {solo.alt:.2f} m')
     enable = node.create_client(SetBool, '/mpc/enable')
     ok &= wait(lambda: (state['link'] or {}).get('reason') is not None, 180, 'solo_link status')

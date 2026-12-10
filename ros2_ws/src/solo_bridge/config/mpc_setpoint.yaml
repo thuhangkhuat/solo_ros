@@ -9,6 +9,13 @@ base: ../../solo_mpc_hardware/config/solo.yaml
 
 target_mode: ground_truth
 
+# Low for the first outdoor tests (solo.yaml: 3.0 m, chosen for the C270 tracking view;
+# the setpoint test does not use the camera). /mpc/enable is accepted within
+# enable_altitude_tolerance (0.5 m), i.e. 1.0-2.0 m, and solo_link then holds 1.5 m.
+# LiDAR: only hits within SENSING_RADIUS (3 m) mark obstacles; the ground comes inside
+# that from 1.5 m only at ~27 deg tilt. Keep starts z in mpc_field_setpoint.yaml equal.
+flight_altitude: 1.5
+
 params:
   VMAX: 0.5   # m/s cruise; solo_link may add command_speed_margin (0.1) to pull back onto the plan
   # The goal is static. With the tracking defaults a new goal (a 3 m "jump") reads as

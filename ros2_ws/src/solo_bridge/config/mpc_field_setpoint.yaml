@@ -11,7 +11,7 @@ viewing_radius: 0.8     # C270 square FOV at 3 m (docs/C270_CAMERA.md); here onl
 tar_max_speed: 0.5      # loader requirement; the goal does not move
 
 starts:                 # [x, y, z]: z must equal flight_altitude
-  - [25, 25, 3]
+  - [25, 25, 1.5]       # z must equal flight_altitude in mpc_setpoint.yaml
 
 target:
   waypoints:            # loader requirement only; the goal comes from mpc_setpoint

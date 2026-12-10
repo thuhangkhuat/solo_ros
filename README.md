@@ -56,7 +56,7 @@ tắt lead pursuit (đích đứng yên), TERMINAL_STOP. Sân 50x50 m, điểm c
 # 1. Solo dưới đất, DISARM, mũi hướng về phía muốn làm "tiến" (world +y)
 bash scripts/mpc_pi.sh start          # chờ "world origin latched"
 bash scripts/bag_pi.sh start          # nên ghi bag
-# 2. cất cánh bằng tay khiển lên ~3 m (cho phép 2.5-3.5 m), trong teleop (laptop):
+# 2. cất cánh bằng tay khiển lên ~1.5 m (cho phép 1.0-2.0 m; MPC giữ 1.5 m, `flight_altitude` trong `mpc_setpoint.yaml`), trong teleop (laptop):
 #    G (GUIDED) -> p "0 5" (5 m về phía trước) -> m (giao cho MPC)
 #    phím di chuyển / SPACE: lấy lại quyền ngay; nút Fly trên tay khiển: MPC tự nhả
 bash scripts/mpc_pi.sh status         # lý do của solo_link, khoảng cách tới đích
