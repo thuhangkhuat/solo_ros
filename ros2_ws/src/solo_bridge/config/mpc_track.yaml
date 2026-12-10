@@ -11,7 +11,13 @@ base: ../../solo_mpc_hardware/config/solo.yaml
 flight_altitude: 2.5
 
 target_observer:
-  tag_id: 0               # the tag on the robot (tag36h11)
+  bundle:                 # A4 sheet on the robot (tag36h11; sizes in tag_sizes.yaml): [id, x, y] m,
+    - [0, 0.0, 0.0]       # tag centre from the bundle centre (= tag 0), x right, y down, reading
+    - [1, 0.069, -0.107]  # the tags upright (measured 2026-12-10)
+    - [2, -0.065, -0.108]
+    - [3, -0.065, 0.112]
+    - [4, 0.069, 0.111]
+  tag_frame: [left, down] # apriltag_ros tag frame x, y vs the print (checked on the Pi: spread 1-3 cm)
 
 params:
   VMAX: 0.7               # robot is slow (<= 0.3 m/s); room to catch up

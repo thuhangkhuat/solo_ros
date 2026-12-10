@@ -305,7 +305,8 @@ class TeleopKey(Node):
                      f' sp={sp.get("distance", float("nan")):.1f}m')
         if self.fresh(self.tag_status, 2.0):
             tg = self.tag_status[0]
-            text += (f' TAG fwd={tg["fwd"]:+.2f} right={tg["right"]:+.2f}' if tg['seen'] else
+            text += (f' TAG fwd={tg["fwd"]:+.2f} right={tg["right"]:+.2f} ids={",".join(map(str, tg.get("tags", [])))}'
+                     if tg['seen'] else
                      f' TAG - ({tg.get("problem") or "lost"})')
         return text
 

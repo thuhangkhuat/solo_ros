@@ -70,6 +70,9 @@ TF `camera_optical -> tag36h11:<id>`) sang world theo pose của Solo tại th�
 (`target_observer.aim: camera`, trừ độ lệch gắn camera ~10 cm về phía mũi). Config: `mpc_track.yaml` +
 `mpc_field_track.yaml` (2.5 m, viewing_radius 0.45, `W_view` 10: drone bám theo quỹ đạo dự đoán của
 tag nên không tụt lại khi robot bắt đầu chạy); 2.0 m: `mpc_track_2m.yaml` + `mpc_field_track_2m.yaml`.
+Bundle A4 (tag 0 ở giữa + 4 tag nhỏ ở góc): mỗi tag thấy được cho một ước lượng tâm (tag 0) qua
+`target_observer.bundle` (offset đo trên giấy) và `tag_frame: [left, down]` (trục x/y của apriltag_ros
+so với chữ in, đã kiểm trên Pi); status `spread` (độ lệch giữa các ước lượng) bình thường 1-3 cm.
 Sim, robot 0.3 m/s: 2.5 m giữ tag cả khi rẽ 90°; 2.0 m giữ được khi robot tăng tốc từ từ, rẽ nhẹ.
 ```bash
 # 1. Solo dưới đất, DISARM, mũi = "tiến"; camera + apriltag_ros đang chạy
@@ -107,7 +110,10 @@ Pipeline: `/solo3/camera/image_raw` -> `rectify` -> `/solo3/camera/image_rect` -
 `solo3/base_link -> solo3/camera_optical`. LiDAR: `/solo3/scan`, TF `solo3/base_link -> solo3/base_laser`.
 (mặc định camera nhìn thẳng xuống, mép trên ảnh hướng về mũi).
 
-- Kích thước tag: `size` trong `config/apriltag.yaml` (cạnh ô đen, mét).
+- Kích thước tag: `config/tag_sizes.yaml` theo id (cạnh ô đen, mét; bundle trên robot: tag 0 = 0.105,
+  tag 1-4 = 0.066); id khác dùng `size` trong `config/apriltag.yaml`.
+- `decimate: 1.0` (độ phân giải gốc): tag 6.6 cm ở 2-2.5 m mất hẳn với 2.0 (thử bằng bag thu nhỏ ảnh).
+  Camera + apriltag ~45% một nhân Pi 5 (2.0: ~25%), vẫn 10 Hz.
 - Camera mặc định chạy driver OpenCV `c270_camera` ở 10 Hz (`fps:=` để đổi). Driver v4l2 không đặt được FPS.
 - Calibrate lại (cần `ros2 launch solo_bridge camera.launch.py driver:=v4l2` để COMMIT ghi được vào yaml):
 ```bash

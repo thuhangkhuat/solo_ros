@@ -3,18 +3,17 @@
   ros__parameters:
     image_transport: raw
     family: 36h11
-    size: 0.168               # tag edge in metres (outer edge of the black square) - measure your print
+    size: 0.168               # tag edge in metres (outer edge of the black square) for ids not in
+                              # tag_sizes.yaml (the robot bundle: 0.105 / 0.066 there)
     max_hamming: 0            # reject detections that needed bit corrections
     detector:
       threads: 2
-      decimate: 2.0           # higher = faster, shorter detection range
+      decimate: 1.0           # full resolution: the 6.6 cm bundle tags need it at 2-2.5 m (2.0 drops
+                              # them: bench bag shrunk to 2.5 m, tags 1/4 0-3%); ~2x CPU, see README
       blur: 0.0
       refine: true
       sharpening: 0.25
       debug: false
     pose_estimation_method: pnp   # only read by newer apriltag_ros releases
-    # Optional: name the TF frame per tag (default name is "tag36h11:<id>")
-    # tag:
-    #   ids: [0]
-    #   frames: [target]
-    #   sizes: [0.162]
+    # tag.ids / tag.frames / tag.sizes are set by camera.launch.py (frames <vehicle>/tag36h11:<id>,
+    # sizes from tag_sizes.yaml)

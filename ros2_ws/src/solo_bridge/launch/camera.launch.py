@@ -10,6 +10,8 @@ TF:     <vehicle>/base_link -> <vehicle>/camera_optical -> <vehicle>/tag36h11:<i
 v4l2_camera 0.6.2 cannot set a frame rate, hence the OpenCV driver (c270_camera) by default.
 """
 import os
+
+import yaml
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, OpaqueFunction
@@ -66,8 +68,14 @@ def nodes(context):
 
     # Tag TF frames carry the vehicle prefix, so two Solos seeing tag 0 publish
     # solo1/tag36h11:0 and solo3/tag36h11:0 instead of fighting over tag36h11:0
+    # Per-id printed sizes (tag_sizes.yaml), the rest at apriltag.yaml `size`
     ids = list(range(TAG36H11_IDS))
-    tag_params = {'tag.ids': ids, 'tag.frames': [f'{v}/tag36h11:{i}' for i in ids]}
+    with open(apriltag_cfg) as f:
+        default_size = float(yaml.safe_load(f)['/**']['ros__parameters']['size'])
+    with open(os.path.join(share, 'config', 'tag_sizes.yaml')) as f:
+        sizes = {int(k): float(val) for k, val in (yaml.safe_load(f) or {}).items()}
+    tag_params = {'tag.ids': ids, 'tag.frames': [f'{v}/tag36h11:{i}' for i in ids],
+                  'tag.sizes': [sizes.get(i, default_size) for i in ids]}
 
     container = ComposableNodeContainer(
         name='camera_container', namespace=ns,

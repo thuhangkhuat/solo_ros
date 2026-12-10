@@ -1,0 +1,9 @@
+# Printed size per tag id (metres, outer edge of the black square), read by camera.launch.py
+# into apriltag_ros tag.sizes. Ids not listed use `size` in apriltag.yaml.
+# Robot bundle on one A4 sheet (layout: target_observer.bundle in mpc_track.yaml):
+# tag 0 in the middle, tags 1-4 at the corners.
+0: 0.105
+1: 0.066
+2: 0.066
+3: 0.066
+4: 0.066
