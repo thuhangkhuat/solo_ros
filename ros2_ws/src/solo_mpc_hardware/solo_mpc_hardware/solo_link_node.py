@@ -40,6 +40,9 @@ LINK_DEFAULTS = dict(
     geofence_margin=1.0,         # m outside the scenario bounds -> hover
     link_timeout_wall=1.5,       # s without a fix or link_ok -> link lost
     enable_altitude_tolerance=0.5,  # m from flight_altitude required to enable
+    # [min, max] m: enable anywhere in this band and hold the altitude it was enabled at,
+    # instead of flight_altitude +- tolerance (no altitude jump at hand-over). None: off.
+    enable_altitude_range=None,
 )
 
 
@@ -63,6 +66,7 @@ class SoloLink(Node):
         self.position = None                    # (world xyz, stamp, monotonic time)
         self.trajectory = None
         self.enabled = False
+        self.hold_altitude = None               # m, set at enable when enable_altitude_range is used
         self.last_reason = None
         self.log = (open(Path(args.run_dir, "solo_link.jsonl"), "a", buffering=1)
                     if args.run_dir else None)
@@ -171,11 +175,15 @@ class SoloLink(Node):
     def on_enable(self, req, res):
         if req.data:
             settings = self.args.settings_data
+            band = self.link["enable_altitude_range"]
             problem = (
                 "no world origin" if self.frame is None else
                 "link lost" if not self.connected() else
                 f"needs armed GUIDED (mode={self.mode}, armed={self.armed})" if not self.flying() else
                 "no fresh pose" if not self.fresh(self.position, settings["state_timeout_sim"]) else
+                f"altitude {self.position[0][2]:.2f} m is not within {band[0]}-{band[1]} m"
+                if band is not None and not band[0] <= self.position[0][2] <= band[1] else
+                None if band is not None else
                 f"altitude {self.position[0][2]:.2f} m is not within "
                 f"{self.link['enable_altitude_tolerance']} m of {settings['flight_altitude']} m"
                 if abs(self.position[0][2] - settings["flight_altitude"]) > self.link["enable_altitude_tolerance"]
@@ -187,8 +195,14 @@ class SoloLink(Node):
             self.cmd_pub.publish(Twist())         # stop now; the bridge hovers on silence anyway
         self.enabled = bool(req.data)
         self.trajectory = None
-        self.record("enable" if self.enabled else "disable")
-        res.success, res.message = True, "enabled" if self.enabled else "disabled"
+        band = self.link["enable_altitude_range"]
+        self.hold_altitude = (float(self.position[0][2])
+                              if self.enabled and band is not None else None)
+        self.record("enable" if self.enabled else "disable", hold_altitude=self.hold_altitude)
+        res.success = True
+        res.message = ("disabled" if not self.enabled else
+                       f"enabled, holding {self.hold_altitude:.2f} m" if self.hold_altitude is not None
+                       else "enabled")
         return res
 
     def on_reset_origin(self, req, res):
@@ -218,7 +232,8 @@ class SoloLink(Node):
                 traj = self.trajectory
                 elapsed = -1.0 if traj is None else now - seconds(traj.header.stamp)
                 velocity, reason = velocity_command(None if traj is None else traj.points, elapsed,
-                                                    position, self.args.settings_data, self.args.cfg, self.link)
+                                                    position, self.args.settings_data, self.args.cfg, self.link,
+                                                    self.hold_altitude)
                 cmd = Twist()
                 cmd.linear.x, cmd.linear.y = map(float, self.frame.vector_to_enu(velocity[:2]))
                 cmd.linear.z = float(velocity[2])
@@ -228,7 +243,8 @@ class SoloLink(Node):
             self.last_reason = reason
         self.status_pub.publish(String(data=json.dumps({
             "reason": reason, "enabled": self.enabled, "origin": self.frame is not None,
-            "connected": self.connected(), "mode": self.mode, "armed": self.armed})))
+            "connected": self.connected(), "mode": self.mode, "armed": self.armed,
+            "hold_altitude": self.hold_altitude})))
 
     def record(self, event, **fields):
         if self.log:

@@ -259,7 +259,7 @@ class TeleopKey(Node):
             elif f.result().success:
                 self.mpc_since = time.monotonic()
                 self.mpc = True
-                say('MPC has control - any move key / SPACE / x takes it back')
+                say(f'MPC has control ({f.result().message}) - any move key / SPACE / x takes it back')
             else:
                 say(f'MPC enable FAILED - {f.result().message}')
         self.cli_mpc.call_async(SetBool.Request(data=True)).add_done_callback(done)

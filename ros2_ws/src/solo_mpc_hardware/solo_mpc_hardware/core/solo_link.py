@@ -94,19 +94,22 @@ class OriginLatch:
         self.fixes = []
 
 
-def altitude_rate(z, settings):
-    return float(np.clip(settings["altitude_kp"] * (settings["flight_altitude"] - z),
+def altitude_rate(z, settings, target=None):
+    """Climb rate towards target (default flight_altitude), clipped to vertical_speed_limit."""
+    target = settings["flight_altitude"] if target is None else target
+    return float(np.clip(settings["altitude_kp"] * (target - z),
                          -settings["vertical_speed_limit"], settings["vertical_speed_limit"]))
 
 
-def velocity_command(points, elapsed, position, settings, cfg, link):
+def velocity_command(points, elapsed, position, settings, cfg, link, hold_altitude=None):
     """World velocity [vx, vy, vz] and the reason; anything but "tracking" is a hover.
 
     The plan is sampled at its own time; the velocity feed-forward is corrected
     towards the planned position, since the relay has no position setpoints.
-    Altitude is held at flight_altitude in every case.
+    Altitude is held in every case: at hold_altitude if given (the altitude at
+    enable, see solo_link enable_altitude_range), else at flight_altitude.
     """
-    hover = np.array([0.0, 0.0, altitude_rate(position[2], settings)])
+    hover = np.array([0.0, 0.0, altitude_rate(position[2], settings, hold_altitude)])
     if points is None or not 0 <= elapsed <= settings["command_timeout_sim"]:
         return hover, "expired_command"
     try:
