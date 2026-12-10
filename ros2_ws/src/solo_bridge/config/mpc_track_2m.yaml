@@ -1,0 +1,7 @@
+# MPC target tracking at 2.0 m (mpc_pi.sh start track2m). Pairs with mpc_field_track_2m.yaml
+# (viewing_radius 0.3, starts z 2.0): the scenario has no `base:`, so it is a full copy.
+# Sim, robot 0.3 m/s, UAV settled over the parked robot first: tag held (98-100%) on straight
+# legs and 30-45 deg turns when the robot ramps up (0.2 m/s^2). Marginal: a robot jumping to
+# 0.3 m/s at once (lost in 1 of 3 runs) or a sharp 90 deg turn at speed. 2.5 m holds both.
+base: mpc_track.yaml
+flight_altitude: 2.0

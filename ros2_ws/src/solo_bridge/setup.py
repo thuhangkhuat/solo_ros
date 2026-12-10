@@ -26,6 +26,7 @@ setup(
             'sensor_monitor = solo_bridge.sensor_monitor:main',
             'c270_camera = solo_bridge.c270_camera:main',
             'mpc_setpoint = solo_bridge.mpc_setpoint:main',   # needs solo_mpc_hardware (Pi container)
+            'target_observer = solo_bridge.target_observer:main',  # needs solo_mpc_hardware (Pi container)
         ],
     },
 )

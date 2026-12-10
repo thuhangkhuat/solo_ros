@@ -63,6 +63,23 @@ bash scripts/mpc_pi.sh status         # lý do của solo_link, khoảng cách t
 bash scripts/mpc_pi.sh stop           # sau khi hạ cánh; log: runs/mpc/<date_time>/
 ```
 
+### Test MPC tracking (bám AprilTag trên robot)
+`target_observer` (solo_bridge) đổi detection của apriltag_ros (`/<SOLO_NAME>/camera/detections`,
+TF `camera_optical -> tag36h11:<id>`) sang world theo pose của Solo tại thời điểm chụp, rồi phát
+`/uav1/target/observation`. Điểm phát ra là vị trí drone cần đứng để camera nhìn thẳng xuống tag
+(`target_observer.aim: camera`, trừ độ lệch gắn camera ~10 cm về phía mũi). Config: `mpc_track.yaml` +
+`mpc_field_track.yaml` (2.5 m, viewing_radius 0.45, `W_view` 10: drone bám theo quỹ đạo dự đoán của
+tag nên không tụt lại khi robot bắt đầu chạy); 2.0 m: `mpc_track_2m.yaml` + `mpc_field_track_2m.yaml`.
+Sim, robot 0.3 m/s: 2.5 m giữ tag cả khi rẽ 90°; 2.0 m giữ được khi robot tăng tốc từ từ, rẽ nhẹ.
+```bash
+# 1. Solo dưới đất, DISARM, mũi = "tiến"; camera + apriltag_ros đang chạy
+bash scripts/mpc_pi.sh start track    # hoặc: start track2m (2.0 m)
+# 2. cất cánh bằng tay lên 2.5 m (+-0.5 m; track2m: 2.0 m), giữ phía trên robot đứng yên,
+#    teleop hiện "TAG fwd=.. right=.." -> G -> m. Drone canh tag vào giữa ảnh, SAU ĐÓ mới cho robot chạy.
+#    Mất tag > 8 s: solo_link hover (target_unavailable); phím / SPACE lấy lại quyền như test setpoint
+bash scripts/mpc_pi.sh status         # trạng thái solo_link + tag (seen, age, fwd/right so với camera)
+```
+
 ## Discovery (multicast + unicast)
 `ROS_PEERS` trong `.env` liệt kê IP của Pi và các laptop. Entrypoint sinh
 `/tmp/fastdds_peers.xml`: giữ multicast LAN + localhost, thêm unicast tới các IP đó.

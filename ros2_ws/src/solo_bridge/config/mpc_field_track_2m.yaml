@@ -1,0 +1,32 @@
+# Field for the MPC tracking test at 2.0 m (mpc_track_2m.yaml): takeoff at the centre (25, 25) of a
+# 50 x 50 m field, so the robot can drive off in any direction; solo_link hovers 1 m
+# outside the bounds.
+# World +y = the Solo's nose while it sits on the ground before arming
+# (solo_link.field_yaw_deg: takeoff_heading), world +x = to its right.
+description: real Solo outdoors, AprilTag robot tracking, takeoff at the centre of a 50 x 50 m field (2.0 m)
+world_name: field
+xlim: [0, 50]
+ylim: [0, 50]
+viewing_radius: 0.3     # m at 2.0 m: TRACK while the target is within this box around the vehicle
+                        # (tuned in sim: 3 m 0.6, 2.5 m 0.45, 2 m 0.3)
+tar_max_speed: 0.3      # bound on the robot's speed (real robot: <= 0.3 m/s)
+
+starts:                 # [x, y, z]: z must equal flight_altitude
+  - [25, 25, 2.0]       # z must equal flight_altitude in mpc_track_2m.yaml
+
+target:
+  waypoints:            # loader requirement only; the target comes from the camera
+    - [25, 25]
+
+obstacles:
+  rects: []
+  circles: []
+
+params:
+  GRID_RESOLUTION: 0.15
+  LOCAL_PLAN_RADIUS: 10
+  UNKNOWN_POLICY: optimistic
+  UNKNOWN_COST: 1.5
+  TARGET_REPLAN_THRESHOLD: 0.6
+  PATH_DEVIATION_THRESHOLD: 1.0
+  GRID_CELLS: []  # no followers
