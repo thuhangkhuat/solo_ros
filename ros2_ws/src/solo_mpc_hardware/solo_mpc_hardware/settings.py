@@ -35,6 +35,7 @@ DEFAULTS = dict(
     W_u=0.4,
     W_gui=1.0,
     W_tra=1.0,
+    W_view=0.0,
     STANDOFF_DISTANCE=0.9,
     CORRIDOR_BARRIER_EPS=0.1,
     W_corridor=1.0,

@@ -109,6 +109,7 @@ class MPCProblem:
         p["trk_goal"] = opti.parameter(1, 2)          # predicted target (lead pursuit)
         p["s_ref"] = opti.parameter()                 # 1: guide to ref, 0: standoff
         p["w_tra"] = opti.parameter()                 # standoff weight (0 for satellites)
+        p["w_view"] = opti.parameter()                # per-step pull onto the predicted target
 
         # ── dynamics ──
         Ad, Bd = dynamics.model(dt, cfg["D_FRAC"], cfg["ACCEL_TAU"], 2)
@@ -234,6 +235,13 @@ class MPCProblem:
         standoff = (cfg["STANDOFF_DISTANCE"] / Ls) ** 2
         cost += cfg["W_gui"] * p["s_ref"] * d_ref ** 2
         cost += p["w_tra"] * (1 - p["s_ref"]) * (d_goal - standoff) ** 2
+        # view centring (W_view, default 0): quadratic pull onto the predicted
+        # target at every step. The terminal quartic above is flat near the
+        # target, so a down-looking camera with a small footprint let a target
+        # that starts moving leave the image before the UAV reacted; matching
+        # tgt[k] also feeds the target velocity forward.
+        for k in range(1, H + 1):
+            cost += p["w_view"] * ca.sumsqr(X[k, :2] - p["tgt"][k, :]) / Ls ** 2
         # corridor barrier. dist is clamped at 0: outside the margin (a UAV
         # recovering into the corridor, or a cost polytope that does not contain
         # it) 1/(dist + eps) has a pole at dist = -eps, so every path back inside
@@ -369,6 +377,7 @@ class MPCProblem:
         o.set_value(p["trk_goal"], np.asarray(trk_goal, float)[:2].reshape(1, 2))
         o.set_value(p["s_ref"], float(s_ref))
         o.set_value(p["w_tra"], cfg["W_tra"] if w_tra is None else float(w_tra))
+        o.set_value(p["w_view"], 0.0 if w_slot else cfg["W_view"])
         o.set_initial(self.X, X_init)
         o.set_initial(self.U, U_init)
         o.set_initial(self.S, 0)
