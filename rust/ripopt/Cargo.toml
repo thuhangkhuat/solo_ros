@@ -1,0 +1,12 @@
+[package]
+name = "ripopt"
+version = "0.1.0"
+edition = "2021"
+description = "Rust port of the IPOPT 3.14.19 interior-point algorithm paths used by the uav3d MPC (filter line search, monotone mu, restoration phase), with a pluggable MUMPS-style sparse LDL^T backend"
+license = "EPL-2.0"
+publish = false
+
+[dependencies]
+
+[dev-dependencies]
+rmumps = { path = "../rmumps" }

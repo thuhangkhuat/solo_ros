@@ -13,7 +13,7 @@ import numpy as np
 from .coordination import FleetGuidance, path_carrot
 
 from .mapping import SensorGrid, warmup_scan_integration
-from .mpc_problem import MPCProblem
+from .mpc_rust import make_mpc_problem
 from .planner_grid import LocalGridPlanner, warmup
 from .tracking import TargetTracker
 
@@ -74,7 +74,7 @@ class TeamController(FleetGuidance):
                 treat_unknown_as_blocked=cfg["UNKNOWN_POLICY"] == "blocked",
             )
             self.planners[n] = planner
-            self.solvers[n] = MPCProblem(len(names) - 1, cfg["CORRIDOR_MAX_FACES"], cfg)
+            self.solvers[n] = make_mpc_problem(len(names) - 1, cfg["CORRIDOR_MAX_FACES"], cfg)
         self.predictions = {n: None for n in names}
         self.prediction_stamps = {n: -np.inf for n in names}
         if self.local_names:
@@ -318,7 +318,7 @@ class TeamController(FleetGuidance):
             A, b = self._corridor(n, state, path, stamp)
             faces = max(len(b), 0 if self.corridor_cost[n][1] is None else len(self.corridor_cost[n][1]))
             if faces > self.solvers[n].n_faces:
-                self.solvers[n] = MPCProblem(len(self.names) - 1, max(cfg["CORRIDOR_MAX_FACES"], 16 * int(np.ceil(faces / 16))), cfg)
+                self.solvers[n] = make_mpc_problem(len(self.names) - 1, max(cfg["CORRIDOR_MAX_FACES"], 16 * int(np.ceil(faces / 16))), cfg)
                 self.warm.pop(n, None)
         except Exception as exc:
             return self._fallback(n, state, stamp, f"corridor_failed: {exc}", **metrics)
