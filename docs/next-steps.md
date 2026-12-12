@@ -40,7 +40,8 @@ Quy trình chuẩn: **Khởi động dưới đất (`DISARM`) -> Giám sát Pre
 - **Đã có:** Rust solver (`c107924`), Pure Unicast trong `docker/fastdds_profile.sh`, benchmark `scripts/bench_p2p_dds.py`.
 - **Đã cập nhật cấu hình:** `rviz` dùng `docker/Dockerfile.viz`. Dockerfile của `solo` đã thêm `mavlink-router` và `pymavlink`. Cả hai Pi đã có `GCS_IP=192.168.2.100` trong `.env`, cần build lại image và tạo lại container để áp dụng.
 - **Đã triển khai trong code:** `solo_bridge` hỗ trợ MAVLink 2 và text. Chưa kiểm thử UART và QGroundControl trên hai Pi.
-- **Chưa implement:** hệ tọa độ `world` chung, tách namespace `/<uav>/mpc/*`, chế độ P2P `--local-uav` trong `controller_node.py`, màn hình `swarm_commander`, và các script đa Pi.
+- **Đã có trong code, chờ thử trên Pi** — [gốc XY chung](world_origin.md) và namespace của `solo_link` khi dùng fleet nhiều UAV.
+- **Còn thiếu** — namespace của controller và target, chế độ P2P `--local-uav`, màn hình `swarm_commander` và các script đa Pi.
 
 ---
 
@@ -64,12 +65,12 @@ Quy trình chuẩn: **Khởi động dưới đất (`DISARM`) -> Giám sát Pre
   - Tự chạy `mavlink-routerd` (`/dev/ttyAMA0:921600` -> `127.0.0.1:14540` + `${GCS_IP}:14550`) trước `bridge`.
   - Backend `pymavlink` nhận UDP `127.0.0.1:14540`, giữ nguyên topic/service `/<SOLO_NAME>/*`, thêm `battery_voltage` (Float64, V) và `gps_satellites` (UInt8).
   - Khi `AUTOSTART` có `bridge`, mặc định `BRIDGE_PROTOCOL=mavlink`. Xem log tại `runs/autostart/mavlink-router.log`. Với `solo_relay.py` cũ, đặt `BRIDGE_PROTOCOL=text` trong `.env` để bridge mở UART trực tiếp và bỏ qua router. Khi launch thủ công có thể truyền `protocol:=text` hoặc `protocol:=mavlink` (cần router chạy sẵn).
-- [ ] **Hệ tọa độ `world` chung (`solo_link_node.py`):**
-  - Cho phép truyền `--uav uav1/uav2/uav3` (bỏ `if len(args.names) != 1:` và `starts[0]`).
-  - Hỗ trợ đọc gốc GPS chung (`origin_lat`, `origin_lon`, `field_yaw_deg`) từ YAML sân hoặc nhận qua `/swarm/origin` chốt lúc `DISARM`.
+- [x] **Gốc XY chung trong code** — `solo_link --uav` và `swarm_origin` trên laptop. Mặc định lấy 200 mẫu của `uav1` khi cả đàn DISARM. Chọn `fixed` trong YAML sân để dùng mốc đã đo. Xem [cấu hình và lệnh chạy](world_origin.md).
+- [ ] **Kiểm thử trên Pi** — đối chiếu `origin_id`, `origin_ready`, hướng trục, sai số và độ trôi với vị trí thực. Thử cả hai chế độ, mất nguồn GPS và khởi động lại.
+- [ ] **Đồng bộ lệnh nhiệm vụ**
   - Thêm subscriber `/swarm/mission_cmd` (`RELIABLE`) để nhận `START` (kèm `t_start`) và `STOP` (E-STOP) đồng loạt.
 - [ ] **Tách namespace `/mpc/*` và bỏ hardcode `uav1`:**
-  - Đổi `/mpc/enable`, `/mpc/reset_origin`, `/mpc/link_status`, `/mpc/status`, `/mpc/target_status` -> `/<uav>/mpc/...`.
+  - Đã tách `enable`, `reset_origin`, `link_status` trong fleet nhiều UAV. Còn `status`, `target_status` và các client dùng đường dẫn cũ.
   - Tham số hóa `uav_name` trong `target_observer.py`, `solo.launch.py`, `mpc_setpoint.launch.py`, `mpc_track.launch.py`.
 - [ ] **Chế độ phân tán P2P trong `controller_node.py`:**
   - Thêm `--local-uav uavX` -> dùng `TeamController(names, cfg, local_names=[uavX])`, chỉ đọc `/<uavX>/scan` cục bộ.

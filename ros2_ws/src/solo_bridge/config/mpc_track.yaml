@@ -12,6 +12,8 @@ base: ../../solo_mpc_hardware/config/solo.yaml
 # enable on the ground; 6 m is above any useful tag height. 2.0 m: mpc_track_2m.yaml (track2m).
 flight_altitude: 2.5
 solo_link:
+  single_takeoff_frame: true  # standalone test: parked nose = +Y, scenario start offset
+  origin_samples: 20
   enable_altitude_range: [0.5, 6.0]
 
 target_observer:

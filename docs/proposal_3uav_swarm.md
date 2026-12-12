@@ -61,7 +61,8 @@ Quy trình chuẩn được thiết kế để tách biệt hoàn toàn khâu **
    - Mở **QGroundControl** (1 cửa sổ duy nhất) -> kiểm tra cả 3 xe (`Vehicle 1 / 2 / 3`) hiện đủ trên bản đồ, kiểm tra điện áp pin 4S, GPS 3D Fix / số vệ tinh, không còn lỗi Pre-arm.
    - Mở **1 terminal duy nhất**, SSH vào `solo1` (khuyên dùng để giao tiếp ROS 2 trực tiếp trên mạng `192.168.2.0/24`, tránh lỗi NAT/Firewall của WSL2 trên Windows) và mở **`swarm_commander`** + khởi chạy stack MPC ở chế độ chờ (`MPC OFF`) trên các Pi.
 4. **Chốt hệ tọa độ `world` chung (khi các xe còn `DISARM` dưới đất):**
-   - Cả đàn dùng chung **1 gốc GPS cố định `(lat0, lon0)`** + **1 góc trục sân `field_yaw_deg` cố định** (ví dụ `0.0` ENU chuẩn Đông–Bắc).
+   - Node `swarm_origin` trên laptop mặc định lấy trung bình 200 mẫu GPS/EKF riêng biệt của `uav1` rồi cố định mốc đó tại `(0, 0)`. Có thể chọn `fixed` trước phiên để dùng tọa độ đã đo trong YAML sân. Mặc định +X Đông, +Y Bắc. Xem [quy trình chốt gốc](world_origin.md).
+   - Đợi mọi `/<uav>/mpc/link_status` báo cùng `origin_id` và `origin_ready: true`. Khi UAV1 di chuyển hoặc đổi leader, gốc vẫn giữ nguyên. Độ cao `rel_alt` vẫn tính riêng từng UAV.
    - Kiểm tra trên bảng trạng thái `swarm_commander` (và/hoặc RViz) thấy tọa độ tương đối `(x, y)` giữa các drone khớp với khoảng cách thực tế đặt trên sân.
 
 ### Bước 2 — Cất cánh thủ công từng con bằng tay cầm
@@ -119,8 +120,8 @@ Bảng điều khiển **`swarm_commander`** hiển thị trạng thái realtime
   - `.env` đang để `AUTOSTART=` trống (chưa chuyển sang `AUTOSTART=sensors,bridge` khi lắp lên drone).
 - **Trong code `solo_ros`:**
   - Cần build lại image và tạo lại container trên hai Pi để áp dụng backend MAVLink 2 và autostart router, sau đó kiểm thử UART và QGroundControl.
-  - `solo_link_node.py` vẫn hardcode 1 UAV (`len(args.names) != 1`), tự latch gốc GPS riêng từng con và xoay trục theo `takeoff_heading`.
-  - Các topic/service `/mpc/enable`, `/mpc/reset_origin`, `/mpc/link_status`, `/mpc/status`, `/mpc/target_status` chưa gắn namespace `/<uav>/...`; `target_observer.py` và các launch file còn hardcode `uav1`.
+  - `solo_link` đã hỗ trợ `--uav`, gốc chung và namespace riêng cho `enable`, `reset_origin`, `link_status` trong fleet nhiều UAV. Chưa kiểm thử trên Pi.
+  - `/mpc/status`, `/mpc/target_status` chưa gắn namespace. `target_observer.py` và các launch file còn hardcode `uav1`.
   - `controller_node.py` chưa có chế độ `--local-uav`, chưa broadcast/subscribe quỹ đạo P2P (`predictions` / `committed_backup`), và vẫn khóa `all(fcu[n].mode == 'GUIDED')` (1 con thoát `GUIDED` là dừng cả đàn).
   - Chưa có màn hình điều phối 1 terminal **`swarm_commander`** (hiển thị trạng thái cả đàn + Pre-flight Gate + phím `G` / `m` đồng loạt / `SPACE` E-STOP) và chưa nâng cấp các script `deploy_pi.sh`, `mpc_pi.sh`, `bag_pi.sh` cho nhiều IP Pi.
 
@@ -142,10 +143,9 @@ Bảng điều khiển **`swarm_commander`** hiển thị trạng thái realtime
    - Thêm backend `pymavlink` kết nối UDP `127.0.0.1:14540` (có thể giữ tùy chọn `protocol: mavlink | text` để tương thích ngược nếu cần), giữ nguyên toàn bộ ROS 2 topic/service `/<SOLO_NAME>/*` (`global_position`, `rel_alt`, `velocity`, `heading_deg`, `mode`, `armed`, `link_ok`, `cmd_vel`, `set_mode`, `arm`, `takeoff`) và có thể publish thêm điện áp pin / số vệ tinh cho `swarm_commander`.
    - Cấu hình `docker/autostart.sh` tự chạy `mavlink-routerd` (`/dev/ttyAMA0:921600` -> `127.0.0.1:14540` + `${GCS_IP}:14550`) trước khi launch `bridge`.
 2. **Hệ tọa độ `world` chung (`solo_link_node.py` + config sân):**
-   - Hỗ trợ `--uav uavX` và danh sách nhiều UAV trong `fleet`.
-   - Hỗ trợ đọc gốc GPS chung (`origin_lat`, `origin_lon`, `field_yaw_deg`) từ config YAML hoặc nhận từ topic `/swarm/origin` (latch bởi 1 con hoặc laptop khi `DISARM` -> phát chung cho cả đàn).
+   - Đã triển khai `from_uav` và `fixed`. Cả hai chế độ dùng cùng giao thức `/swarm/origin` trong fleet nhiều UAV. Cần đo sai số tương đối và độ trôi trên sân.
 3. **Tách namespace toàn bộ `/mpc/*` và bỏ hardcode `uav1`:**
-   - Đổi `/mpc/enable`, `/mpc/reset_origin`, `/mpc/link_status`, `/mpc/status`, `/mpc/target_status` -> `/<uav>/mpc/...`.
+   - Hoàn tất namespace cho `status`, `target_status` và cập nhật các client.
    - Tham số hóa `uav_name` trong `target_observer.py`, `solo.launch.py`, `mpc_setpoint.launch.py`, `mpc_track.launch.py`.
 4. **Chế độ phân tán P2P trong `controller_node.py`:**
    - Thêm `--local-uav uavX` -> dùng `TeamController(names, cfg, local_names=[uavX])`, chỉ đọc `/<uavX>/scan` cục bộ.

@@ -4,9 +4,9 @@ State: /<vehicle>/global_position + rel_alt + heading_deg -> /<uav>/mpc/pose (wo
 /<vehicle>/velocity -> /<uav>/mpc/velocity, /<vehicle>/mode + armed + link_ok ->
 /<uav>/mavros/state (message type only; no MAVROS), TF world -> <vehicle>/base_link.
 Command: /<uav>/mpc/trajectory -> /<vehicle>/cmd_vel (ENU velocity) at publish_rate,
-only after /mpc/enable while armed in GUIDED at flight altitude.
+only after [/<uav>]/mpc/enable while armed in GUIDED at flight altitude.
 
-The world origin latches from the first fixes on the ground (disarmed). The
+The fleet shares a frozen /swarm/origin agreed on the ground (disarmed). The
 node never arms, changes mode or takes off; use the bridge services for that.
 Like the simulation's setpoint node it never imports the optimizer.
 """
@@ -15,6 +15,7 @@ import json
 import math
 import os
 import time
+from uuid import uuid4
 from pathlib import Path
 
 import numpy as np
@@ -27,13 +28,15 @@ from std_srvs.srv import SetBool, Trigger
 from tf2_ros import TransformBroadcaster
 from trajectory_msgs.msg import JointTrajectory
 
+from .core.origin import OriginConfig, valid_fix
+from .swarm_origin_node import ORIGIN_QOS
 from .core.solo_link import LocalFrame, OriginLatch, takeoff_field_yaw, velocity_command, yaw_quaternion
 from .ros_utils import pose_message, qos_profile_sensor_data, run_node, seconds
 
 LINK_DEFAULTS = dict(
     vehicle=None,                # bridge namespace (/solo3/...); None = $SOLO_NAME, else solo3
-    origin_samples=20,           # fixes averaged for the world origin (2 s at 10 Hz)
-    field_yaw_deg=0.0,           # world +x, degrees CCW from east; "takeoff_heading": world +y = nose
+    origin_samples=200,          # distinct source fixes (~20 s at 10 Hz)
+    field_yaw_deg=0.0,           # world +x, degrees CCW from east
     tracking_kp=0.8,             # 1/s, planned-position correction on the velocity command
     max_tracking_error=1.5,      # m from the planned position -> hover
     command_speed_margin=0.1,    # m/s allowed above VMAX after correction
@@ -48,14 +51,28 @@ LINK_DEFAULTS = dict(
 
 class SoloLink(Node):
     def __init__(self, args):
-        super().__init__("solo_link")
-        if len(args.names) != 1:
-            raise ValueError("solo_link drives exactly one vehicle")
+        self.swarm = len(args.names) > 1
+        n = args.uav or (None if self.swarm else args.names[0])
+        if n not in args.names:
+            raise ValueError("--uav must select one member of --fleet")
+        super().__init__(f"solo_link_{n}" if self.swarm else "solo_link")
         self.args = args
-        self.name = n = args.names[0]
+        self.name = n
         self.link = {**LINK_DEFAULTS, **args.settings_data.get("solo_link", {})}
         sv = (self.link["vehicle"] or os.environ.get("SOLO_NAME", "solo3")).strip("/")
+        if self.swarm and not (self.link["vehicle"] or os.environ.get("SOLO_NAME")):
+            raise ValueError("set SOLO_NAME to the physical bridge namespace on this Pi")
         self.vehicle_ns = sv
+        self.boot = uuid4().hex
+        self.origin_id = None
+        self.origin_message = None
+        self.origin_ready = False
+        self.fix_data = {}
+        self.armed_time = -math.inf
+        self.legacy = self.link.get("single_takeoff_frame", False)
+        if self.legacy and self.swarm:
+            raise ValueError("single_takeoff_frame cannot be used in a swarm")
+        self.origin_config = None if self.legacy else OriginConfig(args.names, args.scenario_data, self.link)
         self.latch = OriginLatch(self.link["origin_samples"])
         self.latch_headings = []
         self.frame = None
@@ -75,7 +92,10 @@ class SoloLink(Node):
         self.velocity_pub = self.create_publisher(TwistStamped, f"/{n}/mpc/velocity", qos_profile_sensor_data)
         self.state_pub = self.create_publisher(State, f"/{n}/mavros/state", qos_profile_sensor_data)
         self.cmd_pub = self.create_publisher(Twist, f"/{sv}/cmd_vel", 10)
-        self.status_pub = self.create_publisher(String, "/mpc/link_status", 10)
+        prefix = f"/{n}/mpc" if self.swarm else "/mpc"
+        self.status_pub = self.create_publisher(String, f"{prefix}/link_status", 10)
+        if self.swarm:
+            self.create_subscription(String, "/swarm/origin", self.on_origin, ORIGIN_QOS)
         self.tf = TransformBroadcaster(self)
         for typ, topic, cb in (
             (NavSatFix, f"/{sv}/global_position", self.on_fix),
@@ -83,17 +103,17 @@ class SoloLink(Node):
             (Float64, f"/{sv}/heading_deg", lambda m: setattr(self, "heading", (m.data, time.monotonic()))),
             (TwistStamped, f"/{sv}/velocity", self.on_velocity),
             (String, f"/{sv}/mode", lambda m: setattr(self, "mode", m.data)),
-            (Bool, f"/{sv}/armed", lambda m: setattr(self, "armed", m.data)),
+            (Bool, f"/{sv}/armed", self.on_armed),
             (Bool, f"/{sv}/link_ok", lambda m: setattr(self, "link_ok", (m.data, time.monotonic()))),
         ):
             self.create_subscription(typ, topic, cb, 10)
         self.create_subscription(JointTrajectory, f"/{n}/mpc/trajectory", self.on_trajectory,
                                  qos_profile_sensor_data)
-        self.create_service(SetBool, "/mpc/enable", self.on_enable)
-        self.create_service(Trigger, "/mpc/reset_origin", self.on_reset_origin)
+        self.create_service(SetBool, f"{prefix}/enable", self.on_enable)
+        self.create_service(Trigger, f"{prefix}/reset_origin", self.on_reset_origin)
         self.create_timer(0.1, self.publish_state)
         self.create_timer(1.0 / args.settings_data["publish_rate"], self.tick)
-        self.get_logger().info(f"solo_link for {n}: waiting for {self.latch.samples} fixes on the ground")
+        self.get_logger().info(f"solo_link for {n} on /{sv}: waiting for DISARM and world origin")
 
     # ------------------------------------------------------------ state
     def fresh(self, item, timeout):
@@ -104,30 +124,78 @@ class SoloLink(Node):
         return (self.link_ok[0] and self.fresh(self.link_ok, timeout)
                 and time.monotonic() - self.last_fix <= timeout)
 
-    def on_fix(self, msg):
-        if msg.status.status < NavSatStatus.STATUS_FIX or not math.isfinite(msg.latitude):
+    def on_armed(self, msg):
+        self.armed = msg.data
+        self.armed_time = time.monotonic()
+        if self.armed and self.frame is None:
+            self.latch.reset()
+            self.latch_headings.clear()
+
+    def disarmed(self):
+        return (not self.armed and self.connected()
+                and time.monotonic() - self.armed_time <= self.link["link_timeout_wall"])
+
+    def set_frame(self, lat, lon, yaw, origin_id, start=(0, 0)):
+        self.frame = LocalFrame(lat, lon, start, math.radians(yaw))
+        self.origin_id = origin_id
+        self.record("origin", lat=lat, lon=lon, world_start=start[:2], origin_id=origin_id,
+                    field_yaw_deg=yaw)
+        self.get_logger().info(f"world origin latched: {origin_id} lat {lat:.7f} "
+                               f"lon {lon:.7f} -> world {start[:2]}, yaw {yaw:.1f} deg")
+
+    def on_origin(self, msg):
+        try:
+            data = json.loads(msg.data)
+        except ValueError:
             return
-        self.last_fix = time.monotonic()
-        if self.frame is None:
-            if self.armed:
-                self.get_logger().error("armed before the world origin latched; disarm and wait",
-                                        throttle_duration_sec=5.0)
+        if not self.disarmed() or not self.origin_config.accepts(data, self.name, self.boot):
+            return
+        if self.frame is None and not data["ready"]:
+            self.origin_message = data
+            self.set_frame(data["origin_lat"], data["origin_lon"], data["field_yaw_deg"], data["id"])
+        if data["ready"] and dict(data, ready=False) == self.origin_message:
+            self.origin_ready = True
+
+    def latch_single(self, msg):
+        if not self.disarmed():
+            self.latch.reset()
+            self.latch_headings.clear()
+            return
+        if self.legacy:
+            if not self.fresh(self.heading, self.args.settings_data["state_timeout_sim"]):
                 return
-            from_heading = self.link["field_yaw_deg"] == "takeoff_heading"
-            if from_heading:
-                if not self.fresh(self.heading, self.args.settings_data["state_timeout_sim"]):
-                    return                      # the field axes need the parked heading too
-                self.latch_headings.append(self.heading[0])
-            if self.latch.add(msg.latitude, msg.longitude):
-                start = self.args.scenario_data["starts"][0]
-                field_yaw = (takeoff_field_yaw(self.latch_headings) if from_heading
-                             else math.radians(float(self.link["field_yaw_deg"])))
-                self.frame = LocalFrame(*self.latch.origin(), start, field_yaw)
-                self.record("origin", lat=self.frame.lat0, lon=self.frame.lon0, world_start=start[:2],
-                            field_yaw_deg=math.degrees(field_yaw))
-                self.get_logger().info(f"world origin latched: lat {self.frame.lat0:.7f} "
-                                       f"lon {self.frame.lon0:.7f} -> world {start[:2]}, world +x "
-                                       f"{math.degrees(field_yaw):.1f} deg CCW from east")
+            self.latch_headings.append(self.heading[0])
+            if not self.latch.add(msg.latitude, msg.longitude):
+                return
+            self.set_frame(*self.latch.origin(), math.degrees(takeoff_field_yaw(self.latch_headings)),
+                           self.boot, self.args.scenario_data["starts"][self.args.names.index(self.name)])
+        else:
+            c = self.origin_config
+            if c.fixed is None and not self.latch.add(msg.latitude, msg.longitude):
+                return
+            self.set_frame(*(c.fixed or self.latch.origin()), c.yaw, self.boot)
+        self.origin_ready = True
+
+    def on_fix(self, msg):
+        if msg.status.status < NavSatStatus.STATUS_FIX or not valid_fix(msg.latitude, msg.longitude):
+            self.last_fix = -math.inf
+            self.latch.reset()
+            self.latch_headings.clear()
+            return
+        stamp_sec = seconds(msg.header.stamp)
+        if self.frame is None:
+            if abs(time.time() - stamp_sec) > self.link["link_timeout_wall"]:
+                return
+            if stamp_sec <= self.fix_data.get("fix_stamp", -math.inf):
+                return
+            if not self.connected():
+                self.latch.reset()
+                self.latch_headings.clear()
+        self.last_fix = time.monotonic()
+        self.fix_data = dict(lat=msg.latitude, lon=msg.longitude, fix_stamp=stamp_sec)
+        if self.frame is None:
+            if not self.swarm:
+                self.latch_single(msg)
             return
         timeout = self.args.settings_data["state_timeout_sim"]
         if not (self.fresh(self.rel_alt, timeout) and self.fresh(self.heading, timeout)):
@@ -158,7 +226,7 @@ class SoloLink(Node):
     def publish_state(self):
         msg = State()
         msg.header.stamp = self.get_clock().now().to_msg()
-        msg.connected = bool(self.connected() and self.frame is not None)
+        msg.connected = bool(self.connected() and self.origin_ready)
         msg.armed = bool(self.armed)
         msg.guided = self.mode == "GUIDED"
         msg.mode = self.mode or ""
@@ -177,7 +245,7 @@ class SoloLink(Node):
             settings = self.args.settings_data
             band = self.link["enable_altitude_range"]
             problem = (
-                "no world origin" if self.frame is None else
+                "world origin not confirmed" if not self.origin_ready else
                 "link lost" if not self.connected() else
                 f"needs armed GUIDED (mode={self.mode}, armed={self.armed})" if not self.flying() else
                 "no fresh pose" if not self.fresh(self.position, settings["state_timeout_sim"]) else
@@ -206,12 +274,13 @@ class SoloLink(Node):
         return res
 
     def on_reset_origin(self, req, res):
-        if self.armed:
-            res.success, res.message = False, "refused while armed"
+        if self.swarm or not self.disarmed() or self.enabled:
+            res.success, res.message = False, "requires single UAV, disabled and confirmed DISARM"
             return res
         self.latch.reset()
         self.latch_headings = []
-        self.frame, self.position = None, None
+        self.frame, self.position, self.trajectory = None, None, None
+        self.origin_id, self.origin_ready = None, False
         res.success, res.message = True, "origin cleared; latching again"
         return res
 
@@ -242,6 +311,8 @@ class SoloLink(Node):
             self.record(reason, position=None if self.position is None else self.position[0].tolist())
             self.last_reason = reason
         self.status_pub.publish(String(data=json.dumps({
+            **self.fix_data, "vehicle": self.vehicle_ns, "boot": self.boot, "disarmed": self.disarmed(),
+            "origin_id": self.origin_id, "origin_ready": self.origin_ready,
             "reason": reason, "enabled": self.enabled, "origin": self.frame is not None,
             "connected": self.connected(), "mode": self.mode, "armed": self.armed,
             "hold_altitude": self.hold_altitude})))
