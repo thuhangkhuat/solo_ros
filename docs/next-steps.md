@@ -50,7 +50,7 @@ Quy trình chuẩn: **Khởi động dưới đất (`DISARM`) -> Giám sát Pre
 - [ ] **Cấu hình ArduPilot trên từng 3DR Solo (làm 1 lần):**
   - Đặt `SYSID_THISMAV = 1` (`solo1`), `2` (`solo2`), `3` (`solo3`).
   - Đảm bảo dây UART từ Solo sang Pi xuất **MAVLink 2 chuẩn ở 921600 bps** (`SERIAL2_PROTOCOL = 2`, `SERIAL2_BAUD = 921` nếu nối trực tiếp TELEM2, hoặc thay `solo_relay.py` trên i.MX6 bằng MAVLink raw forwarder).
-- [ ] **Laptop Windows (`192.168.2.100`):** Cài QGroundControl và mở Windows Firewall Inbound cho **UDP `14550`**.
+- [x] **Laptop Windows (`192.168.2.100`):** Cài QGroundControl và mở Windows Firewall Inbound cho **UDP `14550`**.
 - [ ] **Cài `udev` rules lên 2 Pi:** Copy `udev/99-ld19.rules` và `udev/99-c270.rules` vào `/etc/udev/rules.d/`, reload `udevadm`, kiểm tra `/dev/ld19` và `/dev/c270`.
 - [ ] **Bật UART GPIO trên 2 Pi & reboot:**
   - `solo1` (Pi 4B): thêm `enable_uart=1` và `dtoverlay=disable-bt` trong `/boot/firmware/config.txt`, xóa `console=serial0,115200` trong `/boot/firmware/cmdline.txt`.
