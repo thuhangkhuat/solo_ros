@@ -39,7 +39,8 @@ Quy trình chuẩn: **Khởi động dưới đất (`DISARM`) -> Giám sát Pre
 **Trạng thái code repo (`feature/rust-mpc-backend`):**
 - **Đã có:** Rust solver (`c107924`), Pure Unicast trong `docker/fastdds_profile.sh`, benchmark `scripts/bench_p2p_dds.py`.
 - **Đã cập nhật cấu hình:** `rviz` dùng `docker/Dockerfile.viz`. Dockerfile của `solo` đã thêm `mavlink-router` và `pymavlink`. Cả hai Pi đã có `GCS_IP=192.168.2.100` trong `.env`, cần build lại image và tạo lại container để áp dụng.
-- **Chưa implement:** tự chạy `mavlink-routerd` và backend `pymavlink` cho `solo_bridge`, hệ tọa độ `world` chung, tách namespace `/<uav>/mpc/*`, chế độ P2P `--local-uav` trong `controller_node.py`, màn hình `swarm_commander`, và các script đa Pi.
+- **Đã triển khai trong code:** `solo_bridge` hỗ trợ MAVLink 2 và text. Chưa kiểm thử UART và QGroundControl trên hai Pi.
+- **Chưa implement:** hệ tọa độ `world` chung, tách namespace `/<uav>/mpc/*`, chế độ P2P `--local-uav` trong `controller_node.py`, màn hình `swarm_commander`, và các script đa Pi.
 
 ---
 
@@ -59,9 +60,10 @@ Quy trình chuẩn: **Khởi động dưới đất (`DISARM`) -> Giám sát Pre
 - [ ] **Đo chất lượng mạng P2P thực tế:** Chạy `scripts/bench_p2p_dds.py` giữa `solo1` và `solo2` qua `SOLO_SWARM_5G` (mục tiêu loss ~0%, latency 1 chiều `< 5–10 ms`).
 
 ### Bước 2 — Implement cầu nối MAVLink 2 & đa UAV phân tán trong code ROS 2
-- [ ] **Nâng cấp `solo_bridge/bridge_node.py` + `docker/autostart.sh`:**
+- [x] **Nâng cấp `solo_bridge/bridge_node.py` + `docker/autostart.sh`:**
   - Tự chạy `mavlink-routerd` (`/dev/ttyAMA0:921600` -> `127.0.0.1:14540` + `${GCS_IP}:14550`) trước `bridge`.
-  - Bổ sung backend `pymavlink` (kết nối UDP `127.0.0.1:14540`, giữ tùy chọn `protocol: mavlink | text` nếu cần tương thích ngược) giữ nguyên toàn bộ ROS 2 topic/service `/<SOLO_NAME>/*`, có thể publish thêm điện áp pin & số vệ tinh GPS.
+  - Backend `pymavlink` nhận UDP `127.0.0.1:14540`, giữ nguyên topic/service `/<SOLO_NAME>/*`, thêm `battery_voltage` (Float64, V) và `gps_satellites` (UInt8).
+  - Khi `AUTOSTART` có `bridge`, mặc định `BRIDGE_PROTOCOL=mavlink`. Xem log tại `runs/autostart/mavlink-router.log`. Với `solo_relay.py` cũ, đặt `BRIDGE_PROTOCOL=text` trong `.env` để bridge mở UART trực tiếp và bỏ qua router. Khi launch thủ công có thể truyền `protocol:=text` hoặc `protocol:=mavlink` (cần router chạy sẵn).
 - [ ] **Hệ tọa độ `world` chung (`solo_link_node.py`):**
   - Cho phép truyền `--uav uav1/uav2/uav3` (bỏ `if len(args.names) != 1:` và `starts[0]`).
   - Hỗ trợ đọc gốc GPS chung (`origin_lat`, `origin_lon`, `field_yaw_deg`) từ YAML sân hoặc nhận qua `/swarm/origin` chốt lúc `DISARM`.

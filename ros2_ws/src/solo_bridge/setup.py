@@ -17,7 +17,7 @@ setup(
     zip_safe=True,
     maintainer='Thuhang',
     maintainer_email='todo@todo.com',
-    description='Serial text bridge between ROS 2 and 3DR Solo',
+    description='ROS 2 bridge to 3DR Solo via MAVLink or serial text',
     license='MIT',
     entry_points={
         'console_scripts': [

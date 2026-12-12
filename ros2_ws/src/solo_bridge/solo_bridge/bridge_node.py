@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""solo_bridge - ROS 2 <-> solo_relay.py (i.MX6), same text protocol as solo_client.py.
+"""solo_bridge - ROS 2 <-> MAVLink 2 via local router or legacy solo_relay.py.
 
-Protocol (every line ends with '\\n'):
+Text protocol (every line ends with '\\n'):
   relay -> Pi : P,lat,lon,alt,rel_alt,vn,ve,vd,hdg,mode,armed   (hdg < 0 = unavailable)
                 A,cmd_id,result                                 (COMMAND_ACK)
   Pi -> relay : V,vn,ve,vd    (m/s, NED)
@@ -17,6 +17,8 @@ Topic:
   pub  /<vehicle>/mode             std_msgs/String
   pub  /<vehicle>/armed            std_msgs/Bool
   pub  /<vehicle>/link_ok          std_msgs/Bool             (1 Hz)
+  pub  /<vehicle>/battery_voltage  std_msgs/Float64          (V, MAVLink only)
+  pub  /<vehicle>/gps_satellites   std_msgs/UInt8            (MAVLink only)
   sub  /<vehicle>/cmd_vel          geometry_msgs/Twist       (ENU by default, angular ignored)
 Service:
   /<vehicle>/set_mode  solo_interfaces/SetMode
@@ -36,7 +38,7 @@ import serial
 
 from geometry_msgs.msg import Twist, TwistStamped
 from sensor_msgs.msg import NavSatFix, NavSatStatus
-from std_msgs.msg import Bool, Float64, String
+from std_msgs.msg import Bool, Float64, String, UInt8
 from std_srvs.srv import SetBool
 from solo_interfaces.srv import SetMode, Takeoff
 
@@ -59,6 +61,10 @@ class SoloBridge(Node):
         super().__init__('solo_bridge')
         dp = self.declare_parameter
         self.vehicle = dp('vehicle', os.environ.get('SOLO_NAME', 'solo3')).value.strip('/')
+        protocol = dp('protocol', os.getenv('BRIDGE_PROTOCOL', 'mavlink')).value
+        if protocol not in ('mavlink', 'text'):
+            raise ValueError('protocol must be mavlink or text')
+        self.mav = None
         self.port = dp('port', '/dev/ttyAMA0').value
         self.baud = int(dp('baud', 921600).value)
         self.cmd_frame = dp('cmd_frame', 'ENU').value.upper()
@@ -107,11 +113,20 @@ class SoloBridge(Node):
         self.create_service(SetBool, f'/{v}/arm', self.srv_arm, callback_group=srv_group)
         self.create_service(Takeoff, f'/{v}/takeoff', self.srv_takeoff, callback_group=srv_group)
 
-        threading.Thread(target=self.read_loop, daemon=True).start()
+        endpoint = f'{self.port} @ {self.baud}'
+        if protocol == 'mavlink':
+            from .mavlink_backend import MavlinkBackend
+            self.pub_battery = self.create_publisher(Float64, f'/{v}/battery_voltage', 10)
+            self.pub_sat = self.create_publisher(UInt8, f'/{v}/gps_satellites', 10)
+            self.mav = MavlinkBackend(self)
+            endpoint = 'MAVLink UDP 127.0.0.1:14540'
+        self.reader = threading.Thread(target=self.mav.read_loop if self.mav else self.read_loop,
+                                       daemon=True)
+        self.reader.start()
         self.create_timer(1.0 / self.tx_rate, self.on_tx_timer)
         self.create_timer(1.0, self.on_link_timer)
         self.create_timer(5.0, self.on_stats)
-        self.get_logger().info(f'solo_bridge /{v}: {self.port} @ {self.baud}, cmd_frame={self.cmd_frame}')
+        self.get_logger().info(f'solo_bridge /{v}: {endpoint}, cmd_frame={self.cmd_frame}')
 
     # ================================================================ serial
     def open_serial(self):
@@ -133,7 +148,23 @@ class SoloBridge(Node):
                     pass
             self.ser = None
 
-    def send_line(self, line):
+    def send(self, command, value):
+        if self.mav:
+            try:
+                return self.mav.send(command, value)
+            except OSError as exc:
+                self.get_logger().warn(f'MAVLink send failed: {exc}', throttle_duration_sec=2.0)
+                return False
+        if command == 'velocity':
+            line = 'V,%.3f,%.3f,%.3f' % value
+        elif command == 'mode':
+            line = 'M,' + value
+        elif command == 'arm':
+            line = 'ARM' if value else 'DISARM'
+        elif command == 'takeoff':
+            line = 'T,%.1f' % value
+        else:
+            raise ValueError(command)
         with self.ser_lock:
             if self.ser is None:
                 return False
@@ -184,11 +215,29 @@ class SoloBridge(Node):
             self.n_bad += 1
             return
 
+        self.update_state(mode, armed)
+        self.position(lat, lon, alt, rel, vn, ve, vd, hdg)
+
+    def battery(self, volts):
+        if rclpy.ok():
+            self.pub_battery.publish(Float64(data=volts))
+
+    def satellites(self, count):
+        if rclpy.ok():
+            self.pub_sat.publish(UInt8(data=count))
+
+    def update_state(self, mode, armed):
         if mode != self.mode:
             self.get_logger().info(f'Mode: {self.mode} -> {mode}')
         if armed != self.armed:
             self.get_logger().info('ARMED' if armed else 'DISARMED')
-        self.mode, self.armed, self.rel_alt = mode, armed, rel
+        self.mode, self.armed = mode, armed
+        if rclpy.ok():
+            self.pub_mode.publish(String(data=mode))
+            self.pub_armed.publish(Bool(data=armed))
+
+    def position(self, lat, lon, alt, rel, vn, ve, vd, hdg):
+        self.rel_alt = rel
         self.pos_time = time.monotonic()
         self.n_p += 1
 
@@ -215,19 +264,18 @@ class SoloBridge(Node):
 
             if hdg >= 0:
                 self.pub_hdg.publish(Float64(data=hdg))
-            self.pub_mode.publish(String(data=mode))
-            self.pub_armed.publish(Bool(data=armed))
         except Exception:
             pass   # context is shutting down
 
     def link_ok(self):
-        return time.monotonic() - self.pos_time < self.link_timeout
+        return (self.pos_time > 0 and time.monotonic() - self.pos_time < self.link_timeout
+                and (self.mav is None or self.mav.ready()))
 
     def on_link_timer(self):
         ok = self.link_ok()
         self.pub_link.publish(Bool(data=ok))
         if not ok:
-            self.get_logger().warn('No P lines from the relay - is solo_relay.py running?',
+            self.get_logger().warn('Position or flight state missing from Solo',
                                    throttle_duration_sec=5.0)
 
     # ==================================================================== TX
@@ -244,7 +292,7 @@ class SoloBridge(Node):
             k = self.max_xy / h
             vn, ve = vn * k, ve * k
         if msg.angular.z != 0.0:
-            self.get_logger().warn('Relay has no yaw-rate support - angular.z ignored',
+            self.get_logger().warn('Bridge has no yaw-rate support - angular.z ignored',
                                    throttle_duration_sec=10.0)
         self.cmd = (vn, ve, clamp(vd, self.max_z))
         self.cmd_stamp = time.monotonic()
@@ -281,7 +329,7 @@ class SoloBridge(Node):
                 self.get_logger().warn('cmd_vel lost -> sending V,0,0,0 (hover)')
             self.stale = True
             vn = ve = vd = 0.0
-        if self.send_line('V,%.3f,%.3f,%.3f' % (vn, ve, vd)):
+        if self.send('velocity', (vn, ve, vd)):
             self.n_tx += 1
 
     # =============================================================== services
@@ -294,10 +342,10 @@ class SoloBridge(Node):
             time.sleep(0.02)
         return False
 
-    def command(self, line, cmd_id, timeout=3.0):
+    def command(self, command, value, cmd_id, timeout=3.0):
         """Send a command and wait for the final ACK (IN_PROGRESS skipped). Returns result, or None if no ACK."""
         self.acks.pop(cmd_id, None)
-        if not self.send_line(line):
+        if not self.send(command, value):
             return None
         self.wait_for(lambda: self.acks.get(cmd_id) not in (None, IN_PROGRESS), timeout)
         return self.acks.get(cmd_id)
@@ -306,19 +354,21 @@ class SoloBridge(Node):
         name = req.mode.strip().upper()
         if name not in RELAY_MODES:
             res.success = False
-            res.message = f'relay does not support mode "{name}" (only: {", ".join(sorted(RELAY_MODES))})'
+            res.message = f'bridge does not support mode "{name}" (only: {", ".join(sorted(RELAY_MODES))})'
             return res
-        r = self.command('M,' + name, CMD_SET_MODE)
+        previous = self.mav.heartbeat if self.mav else None
+        r = self.command('mode', name, CMD_SET_MODE)
         if r not in (None, 0):                       # FC rejected -> report immediately
             res.success, res.message = False, f'ACK {ACK.get(r, r)}, current mode: {self.mode}'
         else:                                        # ACCEPTED or no ACK -> confirm via P lines
-            res.success = self.wait_for(lambda: self.mode == name, 2.0)
+            res.success = self.wait_for(lambda: self.mode == name and (
+                self.mav is None or self.mav.heartbeat > previous), 2.0)
             res.message = f'ACK {ACK.get(r, r)}, current mode: {self.mode}'
         self.get_logger().info(f'set_mode {name}: {res.success}')
         return res
 
     def srv_arm(self, req, res):
-        r = self.command('ARM' if req.data else 'DISARM', CMD_ARM_DISARM)
+        r = self.command('arm', req.data, CMD_ARM_DISARM)
         res.success, res.message = (r == 0), ACK.get(r, str(r))
         self.get_logger().info(f'{"ARM" if req.data else "DISARM"}: {res.message}')
         return res
@@ -332,7 +382,7 @@ class SoloBridge(Node):
         else:
             # Hold V lines from now: one arriving right after the ACK would cancel the climb
             self.takeoff = (alt, time.monotonic() + self.takeoff_timeout)
-            r = self.command('T,%.1f' % alt, CMD_TAKEOFF)
+            r = self.command('takeoff', alt, CMD_TAKEOFF)
             res.success, res.message = (r == 0), ACK.get(r, str(r))
             if not res.success:
                 self.takeoff = None
@@ -352,14 +402,18 @@ class SoloBridge(Node):
         """Like Ctrl+C in solo_client: if we are in control, hold, then switch to LOITER."""
         if self.armed and self.mode == 'GUIDED':
             for _ in range(5):
-                self.send_line('V,0.000,0.000,0.000')
+                self.send('velocity', (0, 0, 0))
                 time.sleep(0.1)
             if self.shutdown_mode in RELAY_MODES:
-                self.send_line('M,' + self.shutdown_mode)
+                self.send('mode', self.shutdown_mode)
                 ok = self.wait_for(lambda: self.mode == self.shutdown_mode, 2.0)
                 print(f'[solo_bridge] shutdown -> {self.shutdown_mode}: {ok}', flush=True)
         self.running = False
-        self.close_serial()
+        self.reader.join(timeout=1.2)
+        if self.mav:
+            self.mav.close()
+        else:
+            self.close_serial()
 
 
 def main(args=None):

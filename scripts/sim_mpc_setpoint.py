@@ -99,7 +99,7 @@ env = dict(os.environ, SOLO_NAME=V)
 logs = open(f'{OUT}/sim_procs.log', 'w')
 t_launch = time.time()
 procs = [
-    subprocess.Popen(['ros2', 'run', 'solo_bridge', 'bridge_node', '--ros-args', '-p', f'port:={port}',
+    subprocess.Popen(['ros2', 'run', 'solo_bridge', 'bridge_node', '--ros-args', '-p', 'protocol:=text', '-p', f'port:={port}',
                       '-p', f'vehicle:={V}'], env=env, stdout=logs, stderr=subprocess.STDOUT),
     subprocess.Popen(['ros2', 'launch', 'solo_bridge', 'mpc_setpoint.launch.py', f'run_dir:={OUT}/run'],
                      env=env, stdout=logs, stderr=subprocess.STDOUT),

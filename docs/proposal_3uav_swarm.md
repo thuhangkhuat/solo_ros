@@ -118,8 +118,7 @@ Bảng điều khiển **`swarm_commander`** hiển thị trạng thái realtime
   - Chưa copy `udev/99-ld19.rules` và `udev/99-c270.rules` vào `/etc/udev/rules.d/`.
   - `.env` đang để `AUTOSTART=` trống (chưa chuyển sang `AUTOSTART=sensors,bridge` khi lắp lên drone).
 - **Trong code `solo_ros`:**
-  - Cần build lại image trên hai Pi để cài các gói MAVLink mới và cấu hình tự chạy `mavlink-routerd` ở Bước 2.
-  - `solo_bridge/bridge_node.py` hiện mới hỗ trợ giao thức text (`solo_relay.py`), chưa hỗ trợ đọc/gửi MAVLink 2 qua `127.0.0.1:14540` để dùng song song với QGroundControl.
+  - Cần build lại image và tạo lại container trên hai Pi để áp dụng backend MAVLink 2 và autostart router, sau đó kiểm thử UART và QGroundControl.
   - `solo_link_node.py` vẫn hardcode 1 UAV (`len(args.names) != 1`), tự latch gốc GPS riêng từng con và xoay trục theo `takeoff_heading`.
   - Các topic/service `/mpc/enable`, `/mpc/reset_origin`, `/mpc/link_status`, `/mpc/status`, `/mpc/target_status` chưa gắn namespace `/<uav>/...`; `target_observer.py` và các launch file còn hardcode `uav1`.
   - `controller_node.py` chưa có chế độ `--local-uav`, chưa broadcast/subscribe quỹ đạo P2P (`predictions` / `committed_backup`), và vẫn khóa `all(fcu[n].mode == 'GUIDED')` (1 con thoát `GUIDED` là dừng cả đàn).
@@ -139,7 +138,7 @@ Bảng điều khiển **`swarm_commander`** hiển thị trạng thái realtime
 5. Chạy `scripts/bench_p2p_dds.py` giữa `solo1` và `solo2` (có tải mô phỏng 3 UAV) để xác nhận packet loss ~0% và latency 1 chiều `< 5–10 ms` qua `SOLO_SWARM_5G`.
 
 ### Bước 2 — Implement đa UAV phân tán & cầu nối MAVLink trong code ROS 2
-1. **Nâng cấp `solo_bridge/bridge_node.py` hỗ trợ MAVLink 2 qua `mavlink-router`:**
+1. [x] **Nâng cấp `solo_bridge/bridge_node.py` hỗ trợ MAVLink 2 qua `mavlink-router`:**
    - Thêm backend `pymavlink` kết nối UDP `127.0.0.1:14540` (có thể giữ tùy chọn `protocol: mavlink | text` để tương thích ngược nếu cần), giữ nguyên toàn bộ ROS 2 topic/service `/<SOLO_NAME>/*` (`global_position`, `rel_alt`, `velocity`, `heading_deg`, `mode`, `armed`, `link_ok`, `cmd_vel`, `set_mode`, `arm`, `takeoff`) và có thể publish thêm điện áp pin / số vệ tinh cho `swarm_commander`.
    - Cấu hình `docker/autostart.sh` tự chạy `mavlink-routerd` (`/dev/ttyAMA0:921600` -> `127.0.0.1:14540` + `${GCS_IP}:14550`) trước khi launch `bridge`.
 2. **Hệ tọa độ `world` chung (`solo_link_node.py` + config sân):**
