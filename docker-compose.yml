@@ -10,6 +10,8 @@ services:
     build:
       context: .
       dockerfile: docker/Dockerfile
+      args:
+        RUST_TARGET_CPU: ${RUST_TARGET_CPU:-native}
     image: solo_ros:humble
     container_name: solo
     # Starts with the Pi and launches what AUTOSTART in .env lists (docker/autostart.sh);
@@ -31,6 +33,7 @@ services:
       - /dev:/dev
       - ./ros2_ws/src:/ros2_ws/src   # edit .py / yaml on the Pi, then Ctrl+C and relaunch the node
       - ./docker/autostart.sh:/autostart.sh:ro  # mounted, so changes need no image rebuild (offline Pi)
+      - ./docker/fastdds_profile.sh:/usr/local/bin/fastdds_profile.sh:ro
       - ./runs:/ros2_ws/runs         # MPC logs (--run-dir /ros2_ws/runs/<name>)
       - numba-cache:/var/cache/numba # MPC planner kernels compiled once, kept across restarts
     device_cgroup_rules:
@@ -40,7 +43,10 @@ services:
     environment:
       <<: *ros-env
       SOLO_NAME: ${SOLO_NAME:-solo3}           # topics /<SOLO_NAME>/... (solo1, solo2, solo3)
+      BRIDGE_PROTOCOL: ${BRIDGE_PROTOCOL:-mavlink}
+      GCS_IP: ${GCS_IP:-192.168.2.100}
       AUTOSTART: ${AUTOSTART-sensors,bridge}   # set AUTOSTART= (empty) in .env to start nothing
+      SOLO_MPC_BACKEND: ${SOLO_MPC_BACKEND:-rust-native}  # rust-native (default) | python | auto
 
   rviz:
     profiles: ["viz"]         # only started with `docker compose --profile viz up rviz`

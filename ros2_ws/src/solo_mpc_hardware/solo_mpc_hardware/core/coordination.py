@@ -45,16 +45,21 @@ class FleetGuidance:
             return length
         return float(s[free[-1]]) if len(free) else 0.0
 
-    def coordinate(self, states, predictions, target, seers, maps):
+    def coordinate(self, states, predictions, target, seers, maps, participants=None):
         cfg = self.cfg
+        # A pilot-controlled vehicle remains in states for collision avoidance.
+        members = self.names if participants is None else [n for n in self.names if n in participants]
+        for n in set(self.names) - set(members):
+            self.modes[n], self.c_in[n], self.c_out[n] = 'SEARCH', 0, 0
+            self.assignment.pop(n, None)
         L = cfg['VIEWING_RADIUS']
         distance = {n: float(np.max(np.abs(s.position[:2] - target))) for n, s in states.items()}
-        relaxed = [n for n in self.names if n in seers and distance[n] <= L]
+        relaxed = [n for n in members if n in seers and distance[n] <= L]
         strict = [n for n in relaxed if distance[n] <= L * (1 - cfg['VISIBILITY_MARGIN_RATIO'])]
         if self.leader not in relaxed:
             candidates = strict or relaxed
             self.leader = min(candidates, key=distance.get) if candidates else None
-        for n in self.names:
+        for n in members:
             if self.leader is None:
                 self.modes[n], self.c_in[n] = 'SEARCH', 0
             elif n == self.leader:
@@ -76,7 +81,7 @@ class FleetGuidance:
                         self.modes[n], self.c_in[n] = 'SEARCH', 0
         if self.leader is None:
             return {}
-        sats = [n for n in self.names if n != self.leader]
+        sats = [n for n in members if n != self.leader]
         active = [n for n in sats if self.modes[n] == 'TRACK']
         # Upstream retains the team assignment while every follower is SEARCH.
         if not active:

@@ -1,0 +1,12 @@
+[package]
+name = "rmumps"
+version = "0.1.0"
+edition = "2021"
+description = "Rust port of the MUMPS 5.8.2 sequential symmetric-indefinite (SYM=2) path that IPOPT drives: MC64 scaling, constrained AMF ordering, multifrontal LDL^T with threshold pivoting and delayed pivots"
+license = "CECILL-C"
+publish = false
+
+[dependencies]
+
+[profile.release]
+opt-level = 3

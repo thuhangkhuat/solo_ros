@@ -67,15 +67,15 @@ class SolverCapture:
             self._write()
 
 
-def replay(path, iteration_only=False):
+def replay(path, iteration_only=False, backend=None):
     """Replay a complete capture using its solver options; never starts ROS."""
-    from .mpc_problem import MPCProblem
+    from .mpc_rust import make_mpc_problem
     record = json.loads(Path(path).read_text())
     if record.get('schema') != 1:
         raise ValueError('Unsupported optimizer capture schema')
     if iteration_only:
         record['cfg']['IPOPT_OPTIONS'].pop('ipopt.max_cpu_time', None)
-    solver = MPCProblem(record['n_others'], record['n_faces'], record['cfg'])
+    solver = make_mpc_problem(record['n_others'], record['n_faces'], record['cfg'], backend=backend)
     solver._bk_init = (None if record['backup_init'] is None else
                        tuple(np.asarray(v) for v in record['backup_init']))
     inputs = record['inputs']

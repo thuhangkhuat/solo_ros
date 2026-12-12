@@ -4,9 +4,14 @@ import argparse
 
 import numpy as np
 from geometry_msgs.msg import PoseStamped
-from rclpy.qos import qos_profile_sensor_data as qos_profile_sensor_data
+from rclpy.qos import HistoryPolicy, QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
 
+from .fleet import fleet_names
 from .settings import load_settings
+
+MISSION_QOS = QoSProfile(depth=10, reliability=ReliabilityPolicy.RELIABLE)
+PLAN_QOS = QoSProfile(history=HistoryPolicy.KEEP_LAST, depth=1,
+                      reliability=ReliabilityPolicy.BEST_EFFORT)
 
 
 def arguments(description):
@@ -16,16 +21,14 @@ def arguments(description):
     parser.add_argument("--fleet", required=True)
     parser.add_argument("--run-dir", default="")
     parser.add_argument("--world", default="mpc_small50")
+    parser.add_argument("--uav", help="Fleet member handled by this node")
+    parser.add_argument("--local-uav", help="Solve only this fleet member on the local Pi")
     parser.add_argument("--vehicle", help="Run the camera detector for one fleet vehicle")
     parser.add_argument('--startup-component', help='Component name in the launch startup inventory')
     args, ros = parser.parse_known_args()
-    from pathlib import Path
-
-    import yaml
-
-    args.names = [
-        u["name"] for u in yaml.safe_load(Path(args.fleet).read_text())["uavs"]
-    ]
+    args.names = fleet_names(args.fleet)
+    if args.local_uav is not None and args.local_uav not in args.names:
+        parser.error("--local-uav must name a vehicle in --fleet")
     if args.vehicle is not None and args.vehicle not in args.names:
         parser.error("--vehicle must name a vehicle in --fleet")
     args.scenario_data, args.settings_data, args.cfg = load_settings(

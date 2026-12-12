@@ -29,7 +29,7 @@ import time
 import numpy as np
 import yaml
 
-from .core.mpc_problem import MPCProblem
+from .core.mpc_rust import BACKENDS, make_mpc_problem, select_mpc_class
 
 # Solve-time verdict thresholds as fractions of the control period (0.2 s ->
 # 80 / 120 ms): mapping, planning and messaging need the rest of the period.
@@ -131,6 +131,8 @@ def main(argv=None):
     parser.add_argument('--jit', action='store_true', help='compile the NLP functions (needs gcc)')
     parser.add_argument('--no-cpu-cap', action='store_true', help='drop ipopt.max_cpu_time')
     parser.add_argument('--compare', type=Path, help='earlier --output report of the same captures')
+    parser.add_argument('--backend', choices=BACKENDS, default=None,
+                        help='MPC solver backend (default: $SOLO_MPC_BACKEND or auto)')
     args = parser.parse_args(argv)
 
     records = load_captures(args.captures)
@@ -143,12 +145,15 @@ def main(argv=None):
           + (f", {info['cpu_mhz']:.0f} MHz" if info['cpu_mhz'] else '')
           + (f", {info['temp_c']:.1f} C" if info['temp_c'] else '') + ')')
 
+    solver_cls = select_mpc_class(args.backend)
+    backend_name = getattr(solver_cls, 'backend', 'python')
+    print(f"backend: {backend_name}")
     solvers, build_s = {}, []
     for record in records:
         key = solver_key(record)
         if key not in solvers:
             start = time.perf_counter()
-            solvers[key] = MPCProblem(record['n_others'], record['n_faces'], record['cfg'])
+            solvers[key] = make_mpc_problem(record['n_others'], record['n_faces'], record['cfg'], backend=args.backend)
             build_s.append(time.perf_counter() - start)
             for _ in range(args.warmup):
                 solve(solvers[key], record)

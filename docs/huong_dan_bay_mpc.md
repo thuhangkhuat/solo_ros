@@ -42,6 +42,8 @@ Dòng trạng thái phải có `link=OK`, mode, `alt=`, `obs=` (LiDAR) và `tag=
 ## 1. Test setpoint
 
 ### 1.1 Khởi động MPC (Solo dưới đất, DISARM)
+> Các bài `setpoint`, `track`, `track2m` một UAV giữ `single_takeoff_frame: true` và 20 mẫu GPS. Trục +Y theo mũi khi đặt máy. Với nhiều UAV, xem [gốc world chung](world_origin.md). Mặc định +Y là Bắc, không phụ thuộc hướng mũi.
+
 1. Đặt Solo trên đất, **mũi hướng về phía muốn làm "phía trước"** (trục +y của bản đồ MPC).
 2. Laptop, terminal thứ hai:
    ```bash

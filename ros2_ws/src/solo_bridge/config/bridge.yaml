@@ -1,12 +1,14 @@
 /**:
   ros__parameters:
+    # protocol is selected by bridge.launch.py (BRIDGE_PROTOCOL=mavlink or text).
+    # The UART settings below apply only to text mode.
     port: /dev/ttyAMA0
     baud: 921600
 
     cmd_frame: ENU          # frame of the Twist on /<vehicle>/cmd_vel: ENU (ROS standard) or NED
-    tx_rate_hz: 10.0        # rate of the V,... stream to the relay
+    tx_rate_hz: 10.0        # velocity command rate
     cmd_timeout_s: 0.5      # no new cmd_vel within this time -> send V,0,0,0
-    link_timeout_s: 1.0     # no P line within this time -> link reported lost
+    link_timeout_s: 1.0     # no position update within this time -> link reported lost
     max_speed_xy: 2.0       # m/s
     max_speed_z: 1.0        # m/s
     max_takeoff_alt: 10.0   # m
