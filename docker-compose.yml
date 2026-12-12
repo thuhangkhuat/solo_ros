@@ -43,6 +43,7 @@ services:
     environment:
       <<: *ros-env
       SOLO_NAME: ${SOLO_NAME:-solo3}           # topics /<SOLO_NAME>/... (solo1, solo2, solo3)
+      GCS_IP: ${GCS_IP:-192.168.2.100}
       AUTOSTART: ${AUTOSTART-sensors,bridge}   # set AUTOSTART= (empty) in .env to start nothing
       SOLO_MPC_BACKEND: ${SOLO_MPC_BACKEND:-rust-native}  # rust-native (default) | python | auto
 
@@ -50,9 +51,7 @@ services:
     profiles: ["viz"]         # only started with `docker compose --profile viz up rviz`
     build:
       context: .
-      dockerfile: docker/Dockerfile
-      args:
-        RUST_TARGET_CPU: ${RUST_TARGET_CPU:-native}.viz
+      dockerfile: docker/Dockerfile.viz
     image: solo_viz:humble
     container_name: solo_rviz
     network_mode: host

@@ -118,8 +118,8 @@ Bảng điều khiển **`swarm_commander`** hiển thị trạng thái realtime
   - Chưa copy `udev/99-ld19.rules` và `udev/99-c270.rules` vào `/etc/udev/rules.d/`.
   - `.env` đang để `AUTOSTART=` trống (chưa chuyển sang `AUTOSTART=sensors,bridge` khi lắp lên drone).
 - **Trong code `solo_ros`:**
-  - `docker-compose.yml` có typo ở service `rviz` (dòng `dockerfile`/`args` bị dính `.viz`).
-  - Chưa tích hợp **`mavlink-router` + `pymavlink`** vào Docker/container; `solo_bridge/bridge_node.py` hiện mới hỗ trợ giao thức text (`solo_relay.py`), chưa hỗ trợ đọc/gửi MAVLink 2 qua `127.0.0.1:14540` để dùng song song với QGroundControl.
+  - Cần build lại image trên hai Pi để cài các gói MAVLink mới và cấu hình tự chạy `mavlink-routerd` ở Bước 2.
+  - `solo_bridge/bridge_node.py` hiện mới hỗ trợ giao thức text (`solo_relay.py`), chưa hỗ trợ đọc/gửi MAVLink 2 qua `127.0.0.1:14540` để dùng song song với QGroundControl.
   - `solo_link_node.py` vẫn hardcode 1 UAV (`len(args.names) != 1`), tự latch gốc GPS riêng từng con và xoay trục theo `takeoff_heading`.
   - Các topic/service `/mpc/enable`, `/mpc/reset_origin`, `/mpc/link_status`, `/mpc/status`, `/mpc/target_status` chưa gắn namespace `/<uav>/...`; `target_observer.py` và các launch file còn hardcode `uav1`.
   - `controller_node.py` chưa có chế độ `--local-uav`, chưa broadcast/subscribe quỹ đạo P2P (`predictions` / `committed_backup`), và vẫn khóa `all(fcu[n].mode == 'GUIDED')` (1 con thoát `GUIDED` là dừng cả đàn).
@@ -130,7 +130,7 @@ Bảng điều khiển **`swarm_commander`** hiển thị trạng thái realtime
 ## 6. Kế hoạch implement & setup tiếp theo (ưu tiên 2 Pi trước, mở rộng 3 Pi chỉ cần thêm `.103`)
 
 ### Bước 1 — Hoàn thiện OS, MAVLink & phần cứng trên 2 Pi (`.101`, `.102`) và 2 Solo
-1. Sửa typo `rviz` trong `docker-compose.yml`, thêm `mavlink-router` + `pymavlink` vào `docker/Dockerfile`, thêm biến `GCS_IP=192.168.2.100` vào `.env`, và commit các thay đổi Pure Unicast (`docker-compose.yml`, `docker/fastdds_profile.sh`).
+1. [x] Đã sửa cấu hình `rviz`, thêm `mavlink-router` và `pymavlink` vào `docker/Dockerfile`, đặt `GCS_IP=192.168.2.100` trong `.env.example` và `.env` trên cả hai Pi. Cấu hình Fast DDS Pure Unicast đã được commit ở `0c5b03b`.
 2. **Cấu hình trên từng 3DR Solo & Laptop QGC (làm 1 lần):**
    - Đặt `SYSID_THISMAV = 1` (`solo1`), `2` (`solo2`), `3` (`solo3`) trên ArduPilot của từng Solo; đảm bảo luồng MAVLink 2 ra dây UART sang Pi (`SERIAL2_PROTOCOL = 2`, `SERIAL2_BAUD = 921` nếu nối trực tiếp TELEM2, hoặc thay `solo_relay.py` trên i.MX6 bằng MAVLink raw forwarder).
    - Trên Laptop Windows (`192.168.2.100`), cài QGroundControl và mở Windows Firewall Inbound cho **UDP `14550`**.

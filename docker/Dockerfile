@@ -16,6 +16,18 @@ COPY rust ./rust
 RUN RUSTFLAGS="-C target-cpu=${RUST_TARGET_CPU}" \
     cargo build --release --manifest-path rust/uav3d-mpc/Cargo.toml
 
+FROM ros:humble-ros-base-jammy AS router-builder
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      build-essential ca-certificates git meson ninja-build pkg-config \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /build
+# mavlink-router v4, including its pinned MAVLink headers.
+RUN git clone https://github.com/mavlink-router/mavlink-router.git . \
+ && git checkout 42529d55b665e0a9a29e424e186f514c56c2e5b5 \
+ && git submodule update --init --recursive \
+ && meson setup build --buildtype=release -Dsystemdsystemunitdir=/lib/systemd/system \
+ && ninja -C build src/mavlink-routerd
+
 FROM ros:humble-ros-base-jammy
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -63,6 +75,11 @@ RUN mkdir -p /var/cache/numba \
 
 COPY --from=rust-builder /build/rust/uav3d-mpc/target/release/libuav3d_mpc.so /opt/mpc/libuav3d_mpc.so
 ENV SOLO_MPC_RS_LIB=/opt/mpc/libuav3d_mpc.so
+
+COPY --from=router-builder /build/build/src/mavlink-routerd /usr/local/bin/mavlink-routerd
+RUN uv pip install --python /opt/venvs/mpc/bin/python pymavlink==2.4.50 \
+ && mavlink-routerd --help >/dev/null \
+ && python3 -c "from pymavlink import mavutil"
 
 COPY ros2_ws/src ./src
 RUN . /opt/ros/humble/setup.sh && colcon build --symlink-install --base-paths src ext \

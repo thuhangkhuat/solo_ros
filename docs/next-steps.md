@@ -38,15 +38,15 @@ Quy trình chuẩn: **Khởi động dưới đất (`DISARM`) -> Giám sát Pre
 
 **Trạng thái code repo (`feature/rust-mpc-backend`):**
 - **Đã có:** Rust solver (`c107924`), Pure Unicast trong `docker/fastdds_profile.sh`, benchmark `scripts/bench_p2p_dds.py`.
-- **Cần sửa nhanh:** Typo ở service `rviz` trong `docker-compose.yml` (`dockerfile: docker/Dockerfile` + `RUST_TARGET_CPU: ...viz` -> sửa về `docker/Dockerfile.viz`).
-- **Chưa implement:** `mavlink-router` + backend `pymavlink` cho `solo_bridge`, hệ tọa độ `world` chung, tách namespace `/<uav>/mpc/*`, chế độ P2P `--local-uav` trong `controller_node.py`, màn hình `swarm_commander`, và các script đa Pi.
+- **Đã cập nhật cấu hình:** `rviz` dùng `docker/Dockerfile.viz`. Dockerfile của `solo` đã thêm `mavlink-router` và `pymavlink`. Cả hai Pi đã có `GCS_IP=192.168.2.100` trong `.env`, cần build lại image và tạo lại container để áp dụng.
+- **Chưa implement:** tự chạy `mavlink-routerd` và backend `pymavlink` cho `solo_bridge`, hệ tọa độ `world` chung, tách namespace `/<uav>/mpc/*`, chế độ P2P `--local-uav` trong `controller_node.py`, màn hình `swarm_commander`, và các script đa Pi.
 
 ---
 
 ## 3. Các bước cần setup & implement tiếp theo
 
 ### Bước 1 — Hoàn thiện OS, MAVLink 2 & phần cứng trên 2 Pi (`.101`, `.102`) và Laptop (`.100`)
-- [ ] **Sửa typo `rviz`** trong `docker-compose.yml`, thêm `mavlink-router` + `pymavlink` vào `docker/Dockerfile`, thêm biến `GCS_IP=192.168.2.100` vào `.env.example` / `.env` của 2 Pi, rồi commit các file cấu hình Docker/DDS.
+- [x] **Sửa typo `rviz`** trong `docker-compose.yml`, thêm `mavlink-router` + `pymavlink` vào `docker/Dockerfile`, thêm biến `GCS_IP=192.168.2.100` vào `.env.example` / `.env` của 2 Pi, rồi commit các file cấu hình Docker/DDS.
 - [ ] **Cấu hình ArduPilot trên từng 3DR Solo (làm 1 lần):**
   - Đặt `SYSID_THISMAV = 1` (`solo1`), `2` (`solo2`), `3` (`solo3`).
   - Đảm bảo dây UART từ Solo sang Pi xuất **MAVLink 2 chuẩn ở 921600 bps** (`SERIAL2_PROTOCOL = 2`, `SERIAL2_BAUD = 921` nếu nối trực tiếp TELEM2, hoặc thay `solo_relay.py` trên i.MX6 bằng MAVLink raw forwarder).
