@@ -41,6 +41,18 @@ common=(--fleet "$fleet" --scenario "$field" --settings "$settings")
    ros2 run solo_bridge swarm_commander "${common[@]}"
    ```
 
+## Scripts trên laptop
+
+Chạy Bash từ thư mục repo. `--pis all` chọn cả ba Pi. Có thể thay `all` bằng danh sách IP cách nhau bằng dấu phẩy, ví dụ `192.168.2.101,192.168.2.102`. IP cuối `101/102/103` tương ứng với bridge `solo1/solo2/solo3` và MPC `uav1/uav2/uav3`, kể cả khi đảo thứ tự. Đặt `PI_USER` nếu SSH không dùng tài khoản `pi`. Bỏ `--pis` để dùng cú pháp một UAV cũ.
+
+1. Kiểm tra `.env` của từng Pi có đúng `SOLO_NAME`, cùng domain và `ROS_PEERS=192.168.2.100,192.168.2.101,192.168.2.102,192.168.2.103`. Trên bàn, dùng `bash scripts/deploy_pi.sh --pis 192.168.2.101,192.168.2.102` để giữ nguyên `.env` và build trong container đang chạy. Khi đã lắp lên drone, DISARM và dừng các phiên ghi trước khi chạy `bash scripts/deploy_pi.sh --pis all --mounted`. Lệnh này sửa `AUTOSTART=sensors,bridge` trong từng `.env`, build image và chạy lại dịch vụ `solo`. Build có thể cần Internet. Kiểm tra log trong `runs/autostart/` trên từng Pi.
+2. Chạy một `swarm_origin` như bước 1 ở trên. Thay các lệnh launch ở bước 2 bằng `bash scripts/mpc_pi.sh --pis all start setpoint` hoặc `start track`. Với hai Pi, chọn đúng hai IP và đặt `SWARM_FLEET`, `SWARM_FIELD` thành đường dẫn tuyệt đối trong container tới hai YAML đã chỉnh cho hai UAV. Có thể đặt `SWARM_SETTINGS` tương tự. Dùng cùng các file đó cho origin và commander. Danh sách IP chỉ chọn máy chạy lệnh, không sửa fleet.
+3. Mở commander như bước 3. Script chỉ khởi chạy lần lượt, không phát START. Kiểm tra `origin_id` và `origin_ready` của cả đàn. Dùng `bash scripts/mpc_pi.sh --pis all status` hoặc thay `status` bằng `log` để xem 40 dòng gần nhất mỗi Pi. Nếu một máy lỗi, script tiếp tục các máy khác và trả mã khác 0. Kiểm tra từng máy trước khi chạy lại.
+4. Trên laptop ROS 2 Humble, chạy `bash scripts/view_laptop.sh --swarm`. RViz dùng TF `world → soloN/base_link` từ `solo_link` sau khi chốt gốc. LiDAR lần lượt màu đỏ, xanh lá và xanh dương. Laptop giải nén ba camera riêng. Dùng `bash scripts/view_laptop.sh` cho một UAV ở hotspot cũ.
+5. Ghi bằng `bash scripts/bag_pi.sh --pis all start bench01`. Sau khi hạ cánh và DISARM, chạy `bash scripts/bag_pi.sh --pis all stop`, `bash scripts/mpc_pi.sh --pis all stop`, rồi `bash scripts/bag_pi.sh --pis all fetch bench01`. Bag cùng tên được tách vào `runs/bags/soloN/bench01`. Lệnh `rm` xóa bag trên mọi Pi được chọn.
+
+Kiểm tra script offline bằng `bash scripts/test_pi_targets.sh`. SSH, Docker và rsync đều được mô phỏng.
+
 ## Bảng và phím
 
 Bảng lấy tên bridge từ `link_status.vehicle`. Các cột hiển thị link, mode, armed, độ cao tương đối (m), điện áp (V), khoảng cách LiDAR gần nhất (m), tag, phần đầu mã gốc và leader/slot. Dòng MPC hiển thị trạng thái, lý do và tuổi bản tin link. Dấu `-` là thiếu dữ liệu. Kiểm tra cùng `origin_id` đầy đủ và `origin_ready` trước khi cất cánh thủ công. Không chạy teleop song song.

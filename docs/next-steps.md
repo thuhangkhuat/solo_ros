@@ -84,7 +84,7 @@ Quy trình chuẩn: **Khởi động dưới đất (`DISARM`) -> Giám sát Pre
 - [x] **Viết `solo_bridge/swarm_commander.py`** (chạy qua SSH trong container `solo` trên `solo1`, xem [lệnh chạy và Pre-flight Gate](swarm_commander.md)):
   - Hiển thị bảng realtime của cả đàn: `link`, `mode`, `armed`, `alt`, `bat`, `obs`, `tag`, `origin`, `MPC ready/reason`, `leader/slot`.
   - Phím `G` (vào `GUIDED` cả đàn, vẫn hover), `p` (đặt setpoint chung), `m` (Pre-flight Gate -> `START` đồng loạt với `t_start = now + 0.5 s`), `SPACE` (E-STOP tắt MPC + hover toàn đàn), `H` (`LOITER` toàn đàn).
-- [ ] **Nâng cấp scripts & RViz:** Mở rộng `deploy_pi.sh`, `mpc_pi.sh`, `bag_pi.sh` cho danh sách nhiều IP Pi (`192.168.2.101..103`), bật `AUTOSTART=sensors,bridge` khi lắp lên drone, và cập nhật `rviz/laptop.rviz` hiển thị 3 UAV.
+- [x] **Nâng cấp scripts & RViz** — Ba script hỗ trợ `--pis` cho `192.168.2.101..103`. Deploy với `--mounted` bật `AUTOSTART=sensors,bridge` khi lắp lên drone. RViz hiển thị ba UAV trong `world`. Xem [lệnh sử dụng](swarm_commander.md#scripts-trên-laptop). Đã kiểm tra offline, chưa áp dụng lên Pi thật.
 
 ### Bước 4 — Kiểm thử từng nấc (2 UAV -> 3 UAV)
 - [ ] **Bench test khô (tháo cánh, 2 Pi + 2 Solo trên bàn):** Xác nhận 1 cửa sổ QGroundControl hiện đủ `Vehicle 1` & `Vehicle 2` (pin, GPS, mode), `swarm_commander` hiện đủ 2 con chung gốc `world` (đặt cách nhau 2 m -> chênh tọa độ đúng ~2 m), bấm `G -> m -> SPACE` đồng bộ, kiểm tra tải CPU trên Pi 4B (`solo1`).

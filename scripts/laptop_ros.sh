@@ -2,12 +2,11 @@
 #   source scripts/laptop_ros.sh              # Pi at 10.42.0.1 (NetworkManager hotspot default)
 #   source scripts/laptop_ros.sh 100.122.236.5   # or the Pi's Tailscale IP
 #
-# Writes a Fast DDS profile with unicast peers (this laptop + the Pi) next to the normal
-# multicast discovery, so topics show up even on a laptop with several networks
+# Writes a Fast DDS profile with unicast peers (this laptop + comma-separated Pi IPs), so topics show up even on a laptop with several networks
 # (campus Wi-Fi, Tailscale, the Pi hotspot).
 
 _pi_ip="${1:-10.42.0.1}"
-_my_ip="$(ip -4 route get "$_pi_ip" 2>/dev/null | grep -oP 'src \K[\d.]+')"
+_my_ip="$(ip -4 route get "${_pi_ip%%,*}" 2>/dev/null | grep -oP 'src \K[\d.]+')"
 _dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 if [ -z "$_my_ip" ]; then

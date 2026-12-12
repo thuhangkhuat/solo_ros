@@ -123,7 +123,7 @@ Bảng điều khiển **`swarm_commander`** hiển thị trạng thái realtime
   - `solo_link` đã hỗ trợ `--uav`, gốc chung và namespace riêng cho `enable`, `reset_origin`, `link_status` trong fleet nhiều UAV. Chưa kiểm thử trên Pi.
   - Đã tách `status`, `target_status` và cập nhật client theo UAV. Chờ kiểm thử trên Pi.
   - Đã có [controller P2P, đồng bộ nhiệm vụ và swarm_commander](swarm_commander.md). Đã thử offline bằng solver Rust với hai và ba UAV mô phỏng. Chưa thử DDS giữa các Pi hay bay thật.
-  - Chưa nâng cấp các script `deploy_pi.sh`, `mpc_pi.sh`, `bag_pi.sh` cho nhiều IP Pi.
+  - Cần kiểm thử các script đa Pi và RViz trên phần cứng thực.
 
 ---
 
@@ -159,7 +159,7 @@ Bảng điều khiển **`swarm_commander`** hiển thị trạng thái realtime
    - Phím `p` nhập `x,y` tuyệt đối theo mét trong `world` cho test setpoint. MPC tự chia slot.
    - Phím `m`: kiểm tra Pre-flight Gate -> phát lệnh `START` đồng loạt (`t_start = now + 0.5 s`).
    - Phím `SPACE`: E-STOP toàn đàn (tắt MPC + hover, hoặc `H` đưa cả đàn về `LOITER`).
-2. Nâng cấp `deploy_pi.sh`, `mpc_pi.sh`, `bag_pi.sh` hỗ trợ nhiều Pi (`192.168.2.101`, `192.168.2.102`, `192.168.2.103`), bật `AUTOSTART=sensors,bridge` khi sẵn sàng bay, và cập nhật `rviz/laptop.rviz` cho 3 UAV.
+2. [x] Đã nâng cấp [scripts đa Pi và RViz cho 3 UAV](swarm_commander.md#scripts-trên-laptop). Deploy với `--mounted` để bật `AUTOSTART=sensors,bridge` khi lắp lên drone.
 
 ### Bước 4 — Lộ trình kiểm thử thực tế (2 UAV -> 3 UAV)
 1. **Bench test khô (tháo cánh, 2 Pi + 2 Solo trên bàn):** Kiểm tra 1 cửa sổ QGroundControl trên Laptop hiện đủ `Vehicle 1` & `Vehicle 2` (pin, GPS, mode, không lỗi Pre-arm), `swarm_commander` hiển thị đủ 2 con, cùng gốc `world` (đặt cách nhau 2 m -> chênh tọa độ đúng ~2 m), bấm `G -> m -> SPACE` chạy đồng bộ, đo tải CPU thực khi chạy đồng thời `mavlink-router + LD19 + C270/AprilTag + Rust MPC` trên `solo1` (Pi 4B).
