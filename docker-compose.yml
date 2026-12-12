@@ -33,6 +33,7 @@ services:
       - /dev:/dev
       - ./ros2_ws/src:/ros2_ws/src   # edit .py / yaml on the Pi, then Ctrl+C and relaunch the node
       - ./docker/autostart.sh:/autostart.sh:ro  # mounted, so changes need no image rebuild (offline Pi)
+      - ./docker/fastdds_profile.sh:/usr/local/bin/fastdds_profile.sh:ro
       - ./runs:/ros2_ws/runs         # MPC logs (--run-dir /ros2_ws/runs/<name>)
       - numba-cache:/var/cache/numba # MPC planner kernels compiled once, kept across restarts
     device_cgroup_rules:
