@@ -16,6 +16,7 @@ from .mapping import SensorGrid, warmup_scan_integration
 from .mpc_rust import make_mpc_problem
 from .planner_grid import LocalGridPlanner, warmup
 from .tracking import TargetTracker
+from .shared_plan import StopPlan
 
 # The pinned pydecomp wheel exposes its computation in _pydecomp. Import the
 # binding directly: its package initializer also loads plotting libraries,
@@ -28,13 +29,6 @@ class VehicleState:
     velocity: np.ndarray
     acceleration: np.ndarray
     quaternion: np.ndarray
-    stamp: float
-
-
-@dataclass
-class StopPlan:
-    states: np.ndarray
-    controls: np.ndarray
     stamp: float
 
 
@@ -81,10 +75,10 @@ class TeamController(FleetGuidance):
             warmup()
             warmup_scan_integration()
 
-    def prepare_guidance(self, states, predictions, stamp, seers, tracker=None):
+    def prepare_guidance(self, states, predictions, stamp, seers, tracker=None, participants=None):
         track = self.track if tracker is None else tracker
         slots = self.coordinate(states, predictions, track.position(stamp), seers,
-                                [p.gmap for p in self.planners.values()])
+                                [p.gmap for p in self.planners.values()], participants)
         target = track.trajectory(stamp, self.cfg['HORIZON_LENGTH'],
                                   self.cfg['TIMESTEP'], 2 * self.cfg['VMAX'])
         self.guidance = {
@@ -295,10 +289,10 @@ class TeamController(FleetGuidance):
             predictions[n] = rows
         return predictions
 
-    def step(self, states, scans, stamp, seers, tracker=None):
+    def step(self, states, scans, stamp, seers, tracker=None, participants=None):
         self.integrate_scans(scans)
         predictions = self.neighbor_predictions(states, stamp)
-        guidance = self.prepare_guidance(states, predictions, stamp, seers, tracker)
+        guidance = self.prepare_guidance(states, predictions, stamp, seers, tracker, participants)
         return {n: self.solve_vehicle(n, states, predictions, guidance[n], stamp)
                 for n in self.local_names}
 

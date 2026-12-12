@@ -3,7 +3,7 @@
 # or + target_observer (track: follow the AprilTag robot at 2.5 m; track2m: at 2.0 m).
 #
 #   bash scripts/mpc_pi.sh start [setpoint|track|track2m]   # Solo ON THE GROUND, disarmed, nose = "forward"
-#   bash scripts/mpc_pi.sh status    # origin latched? MPC reason, goal distance / tag seen
+#   bash scripts/mpc_pi.sh status [uav_name]    # origin latched? MPC reason, goal distance / tag seen
 #   bash scripts/mpc_pi.sh log       # follow the launch log (Ctrl+C to leave; MPC keeps running)
 #   bash scripts/mpc_pi.sh stop
 #
@@ -55,8 +55,22 @@ case "${1:-}" in
     running && echo "!! still running" || echo "stopped"
     ;;
   status)
-    running && echo "RUNNING" || { echo "not running"; exit 0; }
-    ssh "$pi" "docker exec solo bash -c '$ros_env && timeout 8 ros2 topic echo --no-daemon --once /mpc/link_status --field data 2>/dev/null | head -1; if pgrep -f [m]pc_track.launch.py >/dev/null; then t=/mpc/target_status; else t=/mpc/setpoint_status; fi; timeout 8 ros2 topic echo --no-daemon --once \$t --field data 2>/dev/null | head -1'"
+    prefix=/mpc
+    if [[ -n "${2:-}" ]]; then
+      [[ "$2" =~ ^[a-zA-Z_][a-zA-Z0-9_]*$ ]] || { echo "invalid uav_name" >&2; exit 1; }
+      prefix="/$2/mpc"
+    fi
+    if [[ "$prefix" == /mpc ]]; then
+      running && echo "RUNNING" || { echo "not running"; exit 0; }
+    fi
+    ssh "$pi" "docker exec solo bash -c '$ros_env || exit 1
+      topics=(link_status)
+      if [[ $prefix != /mpc ]]; then topics+=(status); fi
+      if pgrep -f [m]pc_track.launch.py >/dev/null; then topics+=(target_status)
+      elif [[ $prefix == /mpc ]]; then topics+=(setpoint_status); fi
+      for topic in \"\${topics[@]}\"; do
+        timeout 8 ros2 topic echo --no-daemon --once $prefix/\$topic --field data 2>/dev/null | head -1
+      done'"
     ;;
   log)
     ssh -t "$pi" "tail -n 40 -f \$(ls -t solo_ros/runs/mpc/*.log | head -1)"

@@ -1,0 +1,6 @@
+# One world XY target from swarm_commander. Never use a per-UAV takeoff frame.
+base: solo.yaml
+target_mode: ground_truth
+static_setpoint: true
+solo_link:
+  enable_altitude_range: [0.5, 6.0]

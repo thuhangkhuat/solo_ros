@@ -23,6 +23,7 @@ setup(
         'console_scripts': [
             'bridge_node = solo_bridge.bridge_node:main',
             'teleop_key = solo_bridge.teleop_key:main',
+            'swarm_commander = solo_bridge.swarm_commander:main',
             'sensor_monitor = solo_bridge.sensor_monitor:main',
             'c270_camera = solo_bridge.c270_camera:main',
             'mpc_setpoint = solo_bridge.mpc_setpoint:main',   # needs solo_mpc_hardware (Pi container)

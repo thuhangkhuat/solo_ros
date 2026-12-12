@@ -76,8 +76,8 @@ Bảng điều khiển **`swarm_commander`** hiển thị trạng thái realtime
   - Gọi `/<soloX>/set_mode` = `GUIDED` đồng loạt cho các drone đang bay `ARMED`. Các drone vẫn **hover đứng yên tại chỗ** (chưa chạy MPC).
   - Pre-flight Gate kiểm tra toàn bộ điều kiện trên từng con: `link_ok`, `origin_ok`, `armed`, `mode == GUIDED`, `alt >= 0.5 m`, `lidar_ok`, `target_ok` (ít nhất 1 con thấy tag hoặc đã nhập setpoint). Chỉ khi cả đàn báo **`ALL READY`** mới cho phép bấm Start.
 - **Phím `m` (Start Mission đồng loạt):**
-  - Phát **1 lệnh broadcast `/swarm/mission_cmd`** (`RELIABLE` + gửi lặp 3 lần để chống rớt gói) mang `cmd = START` và `t_start = now + 0.5 s` (hoặc gọi `/<uavX>/mpc/enable = true` song song bằng đa luồng).
-  - Nhờ Chrony đã đồng bộ `< 1 ms`, tất cả các Pi bắt đầu giao lệnh vận tốc MPC **cùng một thời điểm** (chênh lệch `< 50 ms`).
+  - Phát **1 lệnh broadcast `/swarm/mission_cmd`** (`RELIABLE`, lặp 3 lần) mang `cmd = START`, `origin_id` và `t_start = now + 0.5 s`. Commander kiểm tra xác nhận lịch và kết quả bật MPC của từng Pi.
+  - Mục tiêu chênh lệch `< 50 ms` khi giao lệnh vận tốc cần đo trên Pi. Bảng hiển thị tuổi bản tin, không đo offset Chrony.
 - **Phím `SPACE` (E-STOP toàn đàn — ưu tiên cao nhất):**
   - Phát lệnh `STOP` (`RELIABLE`, lặp lại) tắt `/<uavX>/mpc/enable = false`, gửi vận tốc `0` (hover), và tùy chọn chuyển về `LOITER` cho toàn bộ đàn ngay lập tức.
   - Ngoài ra, bấm nút **`Fly` (`LOITER`) trên bất kỳ tay cầm 2.4 GHz nào** sẽ cướp quyền con đó ngay lập tức; các con còn lại thực hiện **graceful degradation** (vẫn bay và coi con đã thoát `GUIDED` là vật cản di động cần tránh, không làm sập cả đàn).
@@ -121,9 +121,9 @@ Bảng điều khiển **`swarm_commander`** hiển thị trạng thái realtime
 - **Trong code `solo_ros`:**
   - Cần build lại image và tạo lại container trên hai Pi để áp dụng backend MAVLink 2 và autostart router, sau đó kiểm thử UART và QGroundControl.
   - `solo_link` đã hỗ trợ `--uav`, gốc chung và namespace riêng cho `enable`, `reset_origin`, `link_status` trong fleet nhiều UAV. Chưa kiểm thử trên Pi.
-  - `/mpc/status`, `/mpc/target_status` chưa gắn namespace. `target_observer.py` và các launch file còn hardcode `uav1`.
-  - `controller_node.py` chưa có chế độ `--local-uav`, chưa broadcast/subscribe quỹ đạo P2P (`predictions` / `committed_backup`), và vẫn khóa `all(fcu[n].mode == 'GUIDED')` (1 con thoát `GUIDED` là dừng cả đàn).
-  - Chưa có màn hình điều phối 1 terminal **`swarm_commander`** (hiển thị trạng thái cả đàn + Pre-flight Gate + phím `G` / `m` đồng loạt / `SPACE` E-STOP) và chưa nâng cấp các script `deploy_pi.sh`, `mpc_pi.sh`, `bag_pi.sh` cho nhiều IP Pi.
+  - Đã tách `status`, `target_status` và cập nhật client theo UAV. Chờ kiểm thử trên Pi.
+  - Đã có [controller P2P, đồng bộ nhiệm vụ và swarm_commander](swarm_commander.md). Đã thử offline bằng solver Rust với hai và ba UAV mô phỏng. Chưa thử DDS giữa các Pi hay bay thật.
+  - Chưa nâng cấp các script `deploy_pi.sh`, `mpc_pi.sh`, `bag_pi.sh` cho nhiều IP Pi.
 
 ---
 
@@ -144,21 +144,19 @@ Bảng điều khiển **`swarm_commander`** hiển thị trạng thái realtime
    - Cấu hình `docker/autostart.sh` tự chạy `mavlink-routerd` (`/dev/ttyAMA0:921600` -> `127.0.0.1:14540` + `${GCS_IP}:14550`) trước khi launch `bridge`.
 2. **Hệ tọa độ `world` chung (`solo_link_node.py` + config sân):**
    - Đã triển khai `from_uav` và `fixed`. Cả hai chế độ dùng cùng giao thức `/swarm/origin` trong fleet nhiều UAV. Cần đo sai số tương đối và độ trôi trên sân.
-3. **Tách namespace toàn bộ `/mpc/*` và bỏ hardcode `uav1`:**
-   - Hoàn tất namespace cho `status`, `target_status` và cập nhật các client.
-   - Tham số hóa `uav_name` trong `target_observer.py`, `solo.launch.py`, `mpc_setpoint.launch.py`, `mpc_track.launch.py`.
-4. **Chế độ phân tán P2P trong `controller_node.py`:**
+3. [x] **Tách namespace `/mpc/*` và tham số hóa `uav_name`** — xem [cách chọn UAV cho launch và client](next-steps.md).
+4. [x] **Chế độ phân tán P2P trong `controller_node.py`:**
    - Thêm `--local-uav uavX` -> dùng `TeamController(names, cfg, local_names=[uavX])`, chỉ đọc `/<uavX>/scan` cục bộ.
    - Publish & subscribe `/<uav>/mpc/shared_plan` (nominal + backup `StopPlan` với QoS `BEST_EFFORT`, `KEEP_LAST(1)`), nạp vào `self.team.predictions[other]` + `prediction_stamps[other]`.
    - Subscribe `/<other>/target/observation` của các con còn lại để đồng bộ `TargetTracker` và tập `seers`.
    - Sửa kiểm tra `GUIDED + armed`: chỉ bắt buộc chính mình (`local_uav`); hàng xóm mất `GUIDED` vẫn được giữ làm vật cản tránh va chạm.
-   - Thêm subscriber `/swarm/mission_cmd` (`RELIABLE`) để nhận lệnh `START` (kèm `t_start`) và `STOP` (E-STOP) đồng loạt trên `solo_link_node.py`.
+5. [x] **Đồng bộ lệnh nhiệm vụ** trên `solo_link_node.py` qua `/swarm/mission_cmd` (`RELIABLE`), hỗ trợ `START` kèm `t_start` và `STOP` (E-STOP).
 
 ### Bước 3 — Viết `swarm_commander` (1 terminal trên Laptop) & nâng cấp scripts
-1. Viết node TUI `solo_bridge/swarm_commander.py` (chạy qua SSH trong container `solo1` để tránh vấn đề WSL2 NAT):
+1. [x] Viết node TUI `solo_bridge/swarm_commander.py` (chạy qua SSH trong container `solo` trên `solo1`):
    - Hiển thị 1 bảng live trạng thái của `solo1`, `solo2` (và `solo3`): `link`, `mode`, `armed`, `alt`, `obs`, `tag`, `origin`, `MPC state`, `leader/slot`.
    - Phím `G`: đưa cả đàn vào `GUIDED` (vẫn hover).
-   - Phím `p`: nhập setpoint chung (cho test setpoint).
+   - Phím `p` nhập `x,y` tuyệt đối theo mét trong `world` cho test setpoint. MPC tự chia slot.
    - Phím `m`: kiểm tra Pre-flight Gate -> phát lệnh `START` đồng loạt (`t_start = now + 0.5 s`).
    - Phím `SPACE`: E-STOP toàn đàn (tắt MPC + hover, hoặc `H` đưa cả đàn về `LOITER`).
 2. Nâng cấp `deploy_pi.sh`, `mpc_pi.sh`, `bag_pi.sh` hỗ trợ nhiều Pi (`192.168.2.101`, `192.168.2.102`, `192.168.2.103`), bật `AUTOSTART=sensors,bridge` khi sẵn sàng bay, và cập nhật `rviz/laptop.rviz` cho 3 UAV.

@@ -20,6 +20,7 @@ from geometry_msgs.msg import PoseStamped, Vector3
 from rclpy.node import Node
 from std_msgs.msg import String
 
+from solo_mpc_hardware.fleet import select_uav
 from solo_mpc_hardware.ros_utils import pose_arrays, pose_message, qos_profile_sensor_data, run_node, seconds
 
 MAX_OFFSET = 20.0          # m, longest accepted request
@@ -32,7 +33,7 @@ class Setpoint(Node):
         if len(args.names) != 1:
             raise ValueError("the setpoint node drives exactly one vehicle")
         self.args = args
-        self.name = n = args.names[0]
+        self.name = n = select_uav(args.names, args.uav)
         x0, y0, x1, y1 = args.cfg["WORLD_BOUNDS"]
         m = args.cfg["GOAL_CLAMP_MARGIN"] + args.cfg["ROBOT_RADIUS"]
         self.bounds = (x0 + m, y0 + m, x1 - m, y1 - m)

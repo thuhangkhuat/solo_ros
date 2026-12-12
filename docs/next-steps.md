@@ -40,8 +40,8 @@ Quy trình chuẩn: **Khởi động dưới đất (`DISARM`) -> Giám sát Pre
 - **Đã có:** Rust solver (`c107924`), Pure Unicast trong `docker/fastdds_profile.sh`, benchmark `scripts/bench_p2p_dds.py`.
 - **Đã cập nhật cấu hình:** `rviz` dùng `docker/Dockerfile.viz`. Dockerfile của `solo` đã thêm `mavlink-router` và `pymavlink`. Cả hai Pi đã có `GCS_IP=192.168.2.100` trong `.env`, cần build lại image và tạo lại container để áp dụng.
 - **Đã triển khai trong code:** `solo_bridge` hỗ trợ MAVLink 2 và text. Chưa kiểm thử UART và QGroundControl trên hai Pi.
-- **Đã có trong code, chờ thử trên Pi** — [gốc XY chung](world_origin.md) và namespace của `solo_link` khi dùng fleet nhiều UAV.
-- **Còn thiếu** — namespace của controller và target, chế độ P2P `--local-uav`, màn hình `swarm_commander` và các script đa Pi.
+- **Đã có trong code, chờ thử trên Pi** — [gốc XY chung](world_origin.md) và namespace MPC của từng UAV.
+- **Đã triển khai và kiểm thử offline** — [controller P2P, START/STOP và swarm_commander](swarm_commander.md). Chưa kiểm thử ROS 2/DDS giữa các Pi hoặc bay thật. Các script đa Pi vẫn còn thiếu.
 
 ---
 
@@ -67,19 +67,21 @@ Quy trình chuẩn: **Khởi động dưới đất (`DISARM`) -> Giám sát Pre
   - Khi `AUTOSTART` có `bridge`, mặc định `BRIDGE_PROTOCOL=mavlink`. Xem log tại `runs/autostart/mavlink-router.log`. Với `solo_relay.py` cũ, đặt `BRIDGE_PROTOCOL=text` trong `.env` để bridge mở UART trực tiếp và bỏ qua router. Khi launch thủ công có thể truyền `protocol:=text` hoặc `protocol:=mavlink` (cần router chạy sẵn).
 - [x] **Gốc XY chung trong code** — `solo_link --uav` và `swarm_origin` trên laptop. Mặc định lấy 200 mẫu của `uav1` khi cả đàn DISARM. Chọn `fixed` trong YAML sân để dùng mốc đã đo. Xem [cấu hình và lệnh chạy](world_origin.md).
 - [ ] **Kiểm thử trên Pi** — đối chiếu `origin_id`, `origin_ready`, hướng trục, sai số và độ trôi với vị trí thực. Thử cả hai chế độ, mất nguồn GPS và khởi động lại.
-- [ ] **Đồng bộ lệnh nhiệm vụ**
-  - Thêm subscriber `/swarm/mission_cmd` (`RELIABLE`) để nhận `START` (kèm `t_start`) và `STOP` (E-STOP) đồng loạt.
-- [ ] **Tách namespace `/mpc/*` và bỏ hardcode `uav1`:**
-  - Đã tách `enable`, `reset_origin`, `link_status` trong fleet nhiều UAV. Còn `status`, `target_status` và các client dùng đường dẫn cũ.
-  - Tham số hóa `uav_name` trong `target_observer.py`, `solo.launch.py`, `mpc_setpoint.launch.py`, `mpc_track.launch.py`.
-- [ ] **Chế độ phân tán P2P trong `controller_node.py`:**
+- [x] **Đồng bộ lệnh nhiệm vụ**
+  - `solo_link` nhận `/swarm/mission_cmd` (`RELIABLE`). `START` hẹn giờ theo `t_start`. `STOP` hủy lịch, tắt MPC và gửi vận tốc 0.
+- [x] **Tách namespace `/mpc/*` và bỏ hardcode `uav1`**
+  - Fleet nhiều UAV dùng `/<uav>/mpc/{enable,reset_origin,link_status,status,target_status}`. Trong `status`, trường `vehicles` chỉ chứa UAV tương ứng. Log `mpc.jsonl` vẫn ghi cả fleet.
+  - `solo.launch.py`, `mpc_setpoint.launch.py` và `mpc_track.launch.py` nhận `uav_name:=uav2` để chọn thành viên trong `fleet` và remap scan. `target_observer` nhận `--uav uav2` hoặc tham số ROS `uav_name`. `SOLO_NAME` vẫn là tên bridge vật lý.
+  - Với nhiều UAV, `solo.launch.py` và `mpc_track.launch.py` tự truyền `--local-uav` theo `uav_name`. Chạy một controller trên mỗi Pi. Gọi controller trực tiếp không có `--local-uav` vẫn giữ chế độ tập trung.
+  - Fleet một UAV tự lấy tên từ YAML, giữ `/mpc/*`, teleop và setpoint tương đối cũ. Bài `mpc_setpoint.launch.py` và cấu hình `single_takeoff_frame` chỉ dành cho một UAV.
+- [x] **Chế độ phân tán P2P trong `controller_node.py`:**
   - Thêm `--local-uav uavX` -> dùng `TeamController(names, cfg, local_names=[uavX])`, chỉ đọc `/<uavX>/scan` cục bộ.
   - Publish & subscribe `/<uav>/mpc/shared_plan` (`BEST_EFFORT`, `KEEP_LAST(1)`) chia sẻ quỹ đạo dự đoán + `StopPlan` -> nạp vào `self.team.predictions[other]` + `prediction_stamps[other]`.
   - Subscribe `/<other>/target/observation` để đồng bộ `TargetTracker` và tập `seers`.
   - Sửa điều kiện `GUIDED + armed`: chỉ bắt buộc chính mình (`local_uav`), hàng xóm thoát `GUIDED` vẫn giữ làm vật cản cần tránh.
 
 ### Bước 3 — Implement 1-terminal `swarm_commander` & nâng cấp scripts đa Pi
-- [ ] **Viết `solo_bridge/swarm_commander.py`** (chạy qua SSH trong container `solo` trên `solo1`):
+- [x] **Viết `solo_bridge/swarm_commander.py`** (chạy qua SSH trong container `solo` trên `solo1`, xem [lệnh chạy và Pre-flight Gate](swarm_commander.md)):
   - Hiển thị bảng realtime của cả đàn: `link`, `mode`, `armed`, `alt`, `bat`, `obs`, `tag`, `origin`, `MPC ready/reason`, `leader/slot`.
   - Phím `G` (vào `GUIDED` cả đàn, vẫn hover), `p` (đặt setpoint chung), `m` (Pre-flight Gate -> `START` đồng loạt với `t_start = now + 0.5 s`), `SPACE` (E-STOP tắt MPC + hover toàn đàn), `H` (`LOITER` toàn đàn).
 - [ ] **Nâng cấp scripts & RViz:** Mở rộng `deploy_pi.sh`, `mpc_pi.sh`, `bag_pi.sh` cho danh sách nhiều IP Pi (`192.168.2.101..103`), bật `AUTOSTART=sensors,bridge` khi lắp lên drone, và cập nhật `rviz/laptop.rviz` hiển thị 3 UAV.

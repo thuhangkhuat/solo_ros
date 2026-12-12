@@ -4,7 +4,7 @@ State: /<vehicle>/global_position + rel_alt + heading_deg -> /<uav>/mpc/pose (wo
 /<vehicle>/velocity -> /<uav>/mpc/velocity, /<vehicle>/mode + armed + link_ok ->
 /<uav>/mavros/state (message type only; no MAVROS), TF world -> <vehicle>/base_link.
 Command: /<uav>/mpc/trajectory -> /<vehicle>/cmd_vel (ENU velocity) at publish_rate,
-only after [/<uav>]/mpc/enable while armed in GUIDED at flight altitude.
+only after [/<uav>]/mpc/enable or a scheduled swarm START while armed in GUIDED.
 
 The fleet shares a frozen /swarm/origin agreed on the ground (disarmed). The
 node never arms, changes mode or takes off; use the bridge services for that.
@@ -29,9 +29,11 @@ from tf2_ros import TransformBroadcaster
 from trajectory_msgs.msg import JointTrajectory
 
 from .core.origin import OriginConfig, valid_fix
+from .core.mission import Mission
 from .swarm_origin_node import ORIGIN_QOS
 from .core.solo_link import LocalFrame, OriginLatch, takeoff_field_yaw, velocity_command, yaw_quaternion
-from .ros_utils import pose_message, qos_profile_sensor_data, run_node, seconds
+from .fleet import mpc_prefix, select_uav
+from .ros_utils import MISSION_QOS, pose_message, qos_profile_sensor_data, run_node, seconds
 
 LINK_DEFAULTS = dict(
     vehicle=None,                # bridge namespace (/solo3/...); None = $SOLO_NAME, else solo3
@@ -52,9 +54,7 @@ LINK_DEFAULTS = dict(
 class SoloLink(Node):
     def __init__(self, args):
         self.swarm = len(args.names) > 1
-        n = args.uav or (None if self.swarm else args.names[0])
-        if n not in args.names:
-            raise ValueError("--uav must select one member of --fleet")
+        n = select_uav(args.names, args.uav)
         super().__init__(f"solo_link_{n}" if self.swarm else "solo_link")
         self.args = args
         self.name = n
@@ -82,6 +82,10 @@ class SoloLink(Node):
         self.last_fix = -math.inf
         self.position = None                    # (world xyz, stamp, monotonic time)
         self.trajectory = None
+        self.mission = Mission()
+        self.last_start = None
+        self.battery = None
+        self.mission_error = None
         self.enabled = False
         self.hold_altitude = None               # m, set at enable when enable_altitude_range is used
         self.last_reason = None
@@ -92,10 +96,14 @@ class SoloLink(Node):
         self.velocity_pub = self.create_publisher(TwistStamped, f"/{n}/mpc/velocity", qos_profile_sensor_data)
         self.state_pub = self.create_publisher(State, f"/{n}/mavros/state", qos_profile_sensor_data)
         self.cmd_pub = self.create_publisher(Twist, f"/{sv}/cmd_vel", 10)
-        prefix = f"/{n}/mpc" if self.swarm else "/mpc"
+        prefix = mpc_prefix(args.names, n)
         self.status_pub = self.create_publisher(String, f"{prefix}/link_status", 10)
         if self.swarm:
             self.create_subscription(String, "/swarm/origin", self.on_origin, ORIGIN_QOS)
+            self.create_subscription(String, "/swarm/mission_cmd", self.on_mission, MISSION_QOS)
+            self.create_subscription(Float64, f"/{sv}/battery_voltage",
+                                     lambda m: setattr(self, "battery", (m.data, time.monotonic())), 10)
+            self.create_timer(0.01, self.start_if_due)
         self.tf = TransformBroadcaster(self)
         for typ, topic, cb in (
             (NavSatFix, f"/{sv}/global_position", self.on_fix),
@@ -237,41 +245,93 @@ class SoloLink(Node):
         if msg.header.frame_id == "world" and list(msg.joint_names) == ["x", "y"]:
             self.trajectory = msg
 
+    def trajectory_stamp(self):
+        return None if self.trajectory is None else seconds(self.trajectory.header.stamp)
+
     def flying(self):
         return self.connected() and self.armed and self.mode == "GUIDED"
 
-    def on_enable(self, req, res):
-        if req.data:
-            settings = self.args.settings_data
-            band = self.link["enable_altitude_range"]
-            problem = (
-                "world origin not confirmed" if not self.origin_ready else
-                "link lost" if not self.connected() else
-                f"needs armed GUIDED (mode={self.mode}, armed={self.armed})" if not self.flying() else
-                "no fresh pose" if not self.fresh(self.position, settings["state_timeout_sim"]) else
-                f"altitude {self.position[0][2]:.2f} m is not within {band[0]}-{band[1]} m"
-                if band is not None and not band[0] <= self.position[0][2] <= band[1] else
-                None if band is not None else
-                f"altitude {self.position[0][2]:.2f} m is not within "
-                f"{self.link['enable_altitude_tolerance']} m of {settings['flight_altitude']} m"
-                if abs(self.position[0][2] - settings["flight_altitude"]) > self.link["enable_altitude_tolerance"]
-                else None)
-            if problem:
-                res.success, res.message = False, problem
-                return res
-        elif self.enabled:
-            self.cmd_pub.publish(Twist())         # stop now; the bridge hovers on silence anyway
-        self.enabled = bool(req.data)
-        self.trajectory = None
+    def enable_problem(self):
+        if not self.origin_ready:
+            return "world origin not confirmed"
+        if not self.connected():
+            return "link lost"
+        if not self.flying():
+            return f"needs armed GUIDED (mode={self.mode}, armed={self.armed})"
+        settings = self.args.settings_data
+        if not self.fresh(self.position, settings["state_timeout_sim"]):
+            return "no fresh pose"
+        alt = float(self.position[0][2])
+        band = self.link["enable_altitude_range"]
+        if band is None:
+            target, tol = settings["flight_altitude"], self.link["enable_altitude_tolerance"]
+            band = (target - tol, target + tol)
+        if not band[0] <= alt <= band[1] or (self.swarm and alt < 0.5):
+            return f"altitude {alt:.2f} m outside enable range"
+        return None
+
+    def set_enabled(self, enabled, scheduled=False):
+        self.mission.pending = None
+        self.mission_error = None
+        if not enabled and (self.enabled or self.swarm):
+            self.cmd_pub.publish(Twist())
+        self.enabled = enabled
+        if not scheduled:
+            self.trajectory = None
         band = self.link["enable_altitude_range"]
         self.hold_altitude = (float(self.position[0][2])
                               if self.enabled and band is not None else None)
         self.record("enable" if self.enabled else "disable", hold_altitude=self.hold_altitude)
+
+    def on_enable(self, req, res):
+        if req.data:
+            problem = "START pending" if self.mission.pending is not None else self.enable_problem()
+            if problem:
+                res.success, res.message = False, problem
+                return res
+        self.set_enabled(bool(req.data))
         res.success = True
         res.message = ("disabled" if not self.enabled else
                        f"enabled, holding {self.hold_altitude:.2f} m" if self.hold_altitude is not None
                        else "enabled")
         return res
+
+    def on_mission(self, msg):
+        now = self.get_clock().now().nanoseconds * 1e-9
+        cmd = self.mission.receive(msg.data, now, self.origin_id)
+        if cmd == "STOP":
+            self.set_enabled(False)
+        elif cmd == "START":
+            self.mission_error = "already enabled" if self.enabled else self.enable_problem()
+            if self.mission_error:
+                self.mission.pending = None
+            self.record("start_request", t_start=self.mission.pending, error=self.mission_error)
+
+    def start_if_due(self):
+        start = self.mission.pending
+        if start is None:
+            return
+        now = self.get_clock().now().nanoseconds * 1e-9
+        problem = self.enable_problem()
+        if now < start - 0.6:
+            problem = "clock moved backwards"
+        if not problem and now < start:
+            return
+        if not problem:
+            stamp = self.trajectory_stamp()
+            if now - start > 0.1:
+                problem = "missed START"
+            elif stamp is None or not 0 <= now - stamp <= self.args.settings_data["command_timeout_sim"]:
+                problem = "no fresh trajectory"
+        if problem:
+            self.set_enabled(False)
+            self.mission_error = problem
+            self.record("start_cancelled", reason=problem)
+            return
+        # Keep the latest precomputed plan so all links can send on this tick.
+        self.set_enabled(True, scheduled=True)
+        self.last_start = start
+        self.tick()
 
     def on_reset_origin(self, req, res):
         if self.swarm or not self.disarmed() or self.enabled:
@@ -285,11 +345,11 @@ class SoloLink(Node):
         return res
 
     def tick(self):
-        reason = "disabled"
+        reason = "scheduled" if self.mission.pending is not None else "disabled"
         if self.enabled:
             if not self.flying():
                 # Mode or arming changed under us (pilot, failsafe): stop commanding for good.
-                self.enabled = False
+                self.set_enabled(False)
                 reason = "disabled_flight_state_changed"
                 self.record(reason, mode=self.mode, armed=self.armed)
             elif not self.fresh(self.position, self.args.settings_data["state_timeout_sim"]):
@@ -311,6 +371,12 @@ class SoloLink(Node):
             self.record(reason, position=None if self.position is None else self.position[0].tolist())
             self.last_reason = reason
         self.status_pub.publish(String(data=json.dumps({
+            "stamp": self.get_clock().now().nanoseconds * 1e-9,
+            "alt": self.rel_alt[0] if self.fresh(self.rel_alt, self.args.settings_data["state_timeout_sim"]) else None,
+            "battery": self.battery[0] if self.fresh(self.battery, 3.0) else None,
+            "enable_problem": self.enable_problem(), "t_start": self.mission.pending,
+            "mission_error": self.mission_error, "last_start": self.last_start,
+            "trajectory_stamp": self.trajectory_stamp(),
             **self.fix_data, "vehicle": self.vehicle_ns, "boot": self.boot, "disarmed": self.disarmed(),
             "origin_id": self.origin_id, "origin_ready": self.origin_ready,
             "reason": reason, "enabled": self.enabled, "origin": self.frame is not None,
