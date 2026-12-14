@@ -16,14 +16,17 @@ from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 from builtin_interfaces.msg import Duration
 from visualization_msgs.msg import Marker, MarkerArray
 
-from .core.controller import VehicleState
+from .core.controller import TeamController, VehicleState
+from .core.shared_plan import decode_plan, encode_plan
 from .core.coordination import path_carrot
 from .core.geometry import halfspace_polygon
 from .core.cycles import CycleRunner, result_is_current, stopping_mismatch
 from .core.parallel_controller import ParallelTeamController
 from .core.sensors import PoseHistory, project_scan
 from .core.tracking import ExactTargetTracker
+from .fleet import mpc_prefix, select_uav, vehicle_status
 from .ros_utils import (
+    PLAN_QOS,
     pose_arrays,
     pose_message,
     qos_profile_sensor_data,
@@ -34,9 +37,12 @@ from .ros_utils import (
 
 class Controller(Node):
     def __init__(self, args):
-        super().__init__("mpc_controller")
+        local = args.local_uav
+        self.local_names = [select_uav(args.names, local)] if local else args.names
+        super().__init__(f"mpc_controller_{local}" if local else "mpc_controller")
         self.args = args
-        self.execution = args.settings_data.get("controller_execution", "parallel")
+        self.execution = "p2p" if local else args.settings_data.get("controller_execution", "parallel")
+        self.peer_plans = {}
         self.poses = {}
         self.velocities = {}
         self.accelerations = {}
@@ -53,7 +59,10 @@ class Controller(Node):
         self.trajectories = {}
         self.visuals = {}
         self.yaw_hold = {}
-        self.status_pub = self.create_publisher(String, "/mpc/status", 10)
+        self.status_pubs = {
+            n: self.create_publisher(String, f"{mpc_prefix(args.names, n)}/status", 10)
+            for n in self.local_names
+        }
         self.log = None
         if args.run_dir:
             self.log = open(Path(args.run_dir, "mpc.jsonl"), "a", buffering=1)
@@ -71,7 +80,9 @@ class Controller(Node):
                     )
                     + "\n"
                 )
-        for n in args.names:
+        if local:
+            self.plan_pub = self.create_publisher(String, f"/{local}/mpc/shared_plan", PLAN_QOS)
+        for n in self.local_names:
             self.trajectories[n] = self.create_publisher(JointTrajectory, f"/{n}/mpc/trajectory", 10)
             self.outputs[n] = (
                 self.create_publisher(PositionTarget, f"/{n}/mpc/reference", 10),
@@ -82,12 +93,17 @@ class Controller(Node):
                 self.create_publisher(MarkerArray, f"/{n}/mpc/corridor", 10),
                 self.create_publisher(RosPath, f"/{n}/mpc/path", 10),
             )
+        for n in args.names:
             subscriptions = [
                 (PoseStamped, "mpc/pose", self.pose),
                 (TwistStamped, "mpc/velocity", self.velocity),
-                (LaserScan, "scan", self.scan),
                 (State, "mavros/state", self.state),
             ]
+            if n in self.local_names:
+                subscriptions.append((LaserScan, "scan", self.scan))
+            else:
+                self.create_subscription(String, f"/{n}/mpc/shared_plan",
+                                         lambda msg, name=n: self.shared_plan(name, msg), PLAN_QOS)
             if args.settings_data["target_mode"] == "camera":
                 subscriptions.append((PoseStamped, "target/observation", self.observation))
             for typ, suffix, cb in subscriptions:
@@ -112,17 +128,22 @@ class Controller(Node):
         if args.run_dir:
             cfg['DIAGNOSTIC_DIR'] = str(Path(args.run_dir, 'optimizer-inputs'))
             cfg['DIAGNOSTIC_CAPTURE_CYCLES'] = args.settings_data.get('diagnostic_capture_cycles', 128)
-        self.team = ParallelTeamController(
-            args.names, cfg,
-            timeout=args.settings_data.get("controller_worker_timeout_wall", 1.0),
-            startup_timeout=args.settings_data.get("controller_worker_startup_timeout_wall", 30.0),
-            sequential=self.execution == 'sequential',
-        )
+        if local:
+            self.team = TeamController(args.names, cfg, local_names=self.local_names)
+            self.team.solvers[local].warm_up()
+        else:
+            self.team = ParallelTeamController(
+                args.names, cfg,
+                timeout=args.settings_data.get("controller_worker_timeout_wall", 1.0),
+                startup_timeout=args.settings_data.get("controller_worker_startup_timeout_wall", 30.0),
+                sequential=self.execution == 'sequential',
+            )
         if args.settings_data["target_mode"] == "ground_truth":
             self.team.track = ExactTargetTracker(
                 cfg['KF_PROCESS_NOISE_STD'], cfg['KF_OBS_NOISE_STD'])
         self.cycles = CycleRunner()
         self.cycle_context = None
+        self.cycle_goal = None
         self.last_cycle_stamp = -np.inf
         try:
             # Poll completed work promptly. A start-only 10 Hz timer plus a separate
@@ -173,6 +194,34 @@ class Controller(Node):
 
     def state(self, n, msg):
         self.fcu[n] = msg
+        if not self.guided(n):
+            self.peer_plans.pop(n, None)
+
+    def guided(self, n):
+        state = self.fcu.get(n)
+        return state is not None and state.connected and state.armed and state.mode == "GUIDED"
+
+    def shared_plan(self, n, msg):
+        plan = decode_plan(msg.data, n, self.args.cfg, self.get_clock().now().nanoseconds * 1e-9)
+        if plan and (n not in self.peer_plans or plan[0] > self.peer_plans[n][0]):
+            self.peer_plans[n] = plan
+
+    def prepare_peers(self, stamp):
+        # Only mutate TeamController between worker cycles. Missing plans use
+        # neighbor_predictions' measured position and velocity extrapolation.
+        participants = {n for n in self.args.names if self.guided(n)}
+        for n in self.args.names:
+            if n in self.local_names:
+                continue
+            plan = self.peer_plans.get(n)
+            self.team.stop_plans.pop(n, None)
+            if n not in participants or not plan or not 0 <= stamp - plan[0] <= 3 * self.args.cfg["TIMESTEP"]:
+                self.team.predictions[n], self.team.prediction_stamps[n] = None, -np.inf
+                continue
+            self.team.prediction_stamps[n], self.team.predictions[n], stop = plan
+            if stop is not None:
+                self.team.stop_plans[n] = stop
+        return participants
 
     def observation(self, n, msg):
         sources = ("ground_truth",) if self.args.settings_data["target_mode"] == "ground_truth" else self.args.names
@@ -186,6 +235,15 @@ class Controller(Node):
             return
         if stamp > self.observed.get(n, -np.inf):
             self.observed[n] = stamp
+        if (self.args.local_uav and n == "ground_truth"
+                and self.args.settings_data.get("static_setpoint")
+                and self.team.track.observed_at is not None):
+            if stamp <= self.team.track.observed_at:
+                return
+            # A new static goal is a discontinuity, not target velocity.
+            if not np.array_equal(position[:2], self.team.track.observation):
+                cfg = self.args.cfg
+                self.team.track = ExactTargetTracker(cfg["KF_PROCESS_NOISE_STD"], cfg["KF_OBS_NOISE_STD"])
         if self.team.track.observe(position, stamp):
             self.last_observation = stamp
 
@@ -204,8 +262,7 @@ class Controller(Node):
             current = self.get_clock().now().nanoseconds * 1e-9
             if not result_is_current(stamp, current, self.cycles.started, self.args.settings_data):
                 results, reason = {}, 'obsolete_cycle'
-            elif not all(n in self.fcu and self.fcu[n].connected and self.fcu[n].armed
-                         and self.fcu[n].mode == 'GUIDED' for n in self.args.names):
+            elif not all(self.guided(n) for n in self.local_names):
                 results, reason = {}, 'flight_state_changed'
             for n, out in results.items():
                 if out['ok'] and not out.get('nominal_ok', True):
@@ -232,18 +289,11 @@ class Controller(Node):
         states = {}
         scans = {}
         results = {}
-        if not all(
-            n in self.poses and n in self.velocities and n in self.scans for n in names
-        ):
+        if (not all(n in self.poses and n in self.velocities for n in names)
+                or not all(n in self.scans for n in self.local_names)):
             reason = "waiting_for_measured_state_and_scans"
-        elif not all(
-            n in self.fcu
-            and self.fcu[n].connected
-            and self.fcu[n].armed
-            and self.fcu[n].mode == "GUIDED"
-            for n in names
-        ):
-            reason = "waiting_for_armed_guided_fleet"
+        elif not all(self.guided(n) for n in self.local_names):
+            reason = "waiting_for_armed_guided_local" if self.args.local_uav else "waiting_for_armed_guided_fleet"
         elif (
             self.team.track.observed_at is None
             or not 0 <= stamp - self.team.track.observed_at <= settings[
@@ -256,16 +306,18 @@ class Controller(Node):
             for n in names:
                 p, q, at = self.poses[n]
                 v, vt = self.velocities[n]
-                scan = self.scans[n]
                 if not all(0 <= stamp - value <= settings['state_timeout_sim'] for value in (at, vt)):
                     reason = "stale_state"
-                    break
-                if not 0 <= stamp - seconds(scan.header.stamp) <= settings['sensor_timeout_sim']:
-                    reason = "stale_scan"
                     break
                 states[n] = VehicleState(
                     p, v, self.accelerations.get(n, np.zeros(3)), q, at
                 )
+                if n not in self.local_names:
+                    continue
+                scan = self.scans[n]
+                if len(scan.ranges) == 0 or not 0 <= stamp - seconds(scan.header.stamp) <= settings['sensor_timeout_sim']:
+                    reason = "stale_scan"
+                    break
                 try:
                     sp, sq = self.histories[n].at(seconds(scan.header.stamp))
                     from scipy.spatial.transform import Rotation
@@ -316,7 +368,10 @@ class Controller(Node):
                         <= cfg["VIEWING_RADIUS"]
                     }
                 self.cycle_context = start, now, stamp
-                self.cycles.submit(self.team.step, states, scans, stamp, seers, tracker=self.team.track)
+                if settings["target_mode"] == "ground_truth":
+                    self.cycle_goal = target.tolist()
+                kwargs = {"participants": self.prepare_peers(stamp)} if self.args.local_uav else {}
+                self.cycles.submit(self.team.step, states, scans, stamp, seers, tracker=self.team.track, **kwargs)
                 return
         self._publish_cycle(start, now, stamp, reason, results)
 
@@ -382,6 +437,10 @@ class Controller(Node):
             self._publish_visuals(n, out, now)
             if not out["ok"]:
                 continue
+            if self.args.local_uav:
+                plan = encode_plan(n, stamp, self.args.cfg["TIMESTEP"], out["prediction"],
+                                   self.team.stop_plans.get(n))
+                self.plan_pub.publish(String(data=plan))
             msg = PositionTarget()
             msg.header.stamp = now.to_msg()
             msg.header.frame_id = "world"
@@ -429,6 +488,8 @@ class Controller(Node):
             "wall": time.time(),
             "compute_ms": 1000 * (time.perf_counter() - start),
             "execution": self.execution,
+            "fleet": self.args.names,
+            "local_uav": self.args.local_uav,
             "reason": reason,
             "leader": self.team.leader,
             "controller_modes": self.team.modes,
@@ -467,8 +528,22 @@ class Controller(Node):
                 for n, (p, q, at) in self.poses.items()
             },
         }
+        if self.args.local_uav:
+            name = self.args.local_uav
+            scan = self.scans.get(name)
+            record["scan_stamp"] = None if scan is None or len(scan.ranges) == 0 else seconds(scan.header.stamp)
+            record["obstacle_m"] = None
+            if scan is not None:
+                low = max(scan.range_min, settings.get("scan_min_range", 0.0))
+                record["obstacle_m"] = min((x for x in scan.ranges if low <= x < scan.range_max), default=None)
+            record["tag_stamp"] = self.observed.get(name)
+            record["goal"] = self.cycle_goal
         text = json.dumps(record)
-        self.status_pub.publish(String(data=text))
+        for name, publisher in self.status_pubs.items():
+            payload = text
+            if len(self.args.names) > 1:
+                payload = json.dumps(vehicle_status(record, name))
+            publisher.publish(String(data=payload))
         if self.log:
             self.log.write(text + "\n")
 

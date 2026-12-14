@@ -17,7 +17,9 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument('vehicle', default_value=EnvironmentVariable('SOLO_NAME', default_value='solo3'),
                               description='Vehicle name: topics /<vehicle>/..., e.g. solo3'),
+        DeclareLaunchArgument('protocol', default_value=EnvironmentVariable(
+            'BRIDGE_PROTOCOL', default_value='mavlink'), choices=['mavlink', 'text']),
         # Namespaced node (/<vehicle>/solo_bridge) so several bridges do not share a node name
         Node(package='solo_bridge', executable='bridge_node', name='solo_bridge', namespace=vehicle,
-             parameters=[cfg, {'vehicle': vehicle}], output='screen', emulate_tty=True),
+             parameters=[cfg, {'vehicle': vehicle, 'protocol': LaunchConfiguration('protocol')}], output='screen', emulate_tty=True),
     ])

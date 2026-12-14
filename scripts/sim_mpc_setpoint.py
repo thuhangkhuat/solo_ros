@@ -15,6 +15,9 @@ goal fwd 5 m -> enable MPC -> goal right -3 m -> SPACE equivalent (disable).
 import json, math, os, pty, select, subprocess, sys, threading, time, tty
 
 import rclpy
+from ament_index_python.packages import get_package_share_directory
+from pathlib import Path
+from solo_mpc_hardware.fleet import fleet_names, select_uav
 from geometry_msgs.msg import PoseStamped, Vector3
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
@@ -24,6 +27,8 @@ from std_srvs.srv import SetBool
 from solo_interfaces.srv import SetMode
 
 V = 'simsolo'
+fleet = Path(get_package_share_directory('solo_mpc_hardware')) / 'config' / 'solo.yaml'
+uav = select_uav(fleet_names(fleet), None)
 OUT = sys.argv[1]
 HDG = 30.0                               # nose 30 deg clockwise from north
 SIM_ALT = float(os.environ.get('SIM_ALT', 1.5))  # RC climb height; must match flight_altitude
@@ -99,7 +104,7 @@ env = dict(os.environ, SOLO_NAME=V)
 logs = open(f'{OUT}/sim_procs.log', 'w')
 t_launch = time.time()
 procs = [
-    subprocess.Popen(['ros2', 'run', 'solo_bridge', 'bridge_node', '--ros-args', '-p', f'port:={port}',
+    subprocess.Popen(['ros2', 'run', 'solo_bridge', 'bridge_node', '--ros-args', '-p', 'protocol:=text', '-p', f'port:={port}',
                       '-p', f'vehicle:={V}'], env=env, stdout=logs, stderr=subprocess.STDOUT),
     subprocess.Popen(['ros2', 'launch', 'solo_bridge', 'mpc_setpoint.launch.py', f'run_dir:={OUT}/run'],
                      env=env, stdout=logs, stderr=subprocess.STDOUT),
@@ -111,7 +116,7 @@ node = Node('sim_driver')
 scan_pub = node.create_publisher(LaserScan, f'/{V}/scan', 10)
 off_pub = node.create_publisher(Vector3, '/mpc/setpoint_offset', 10)
 state = {'pose': None, 'link': None, 'sp': None}
-node.create_subscription(PoseStamped, '/uav1/mpc/pose', lambda msg: state.__setitem__('pose', msg), qos_profile_sensor_data)
+node.create_subscription(PoseStamped, f'/{uav}/mpc/pose', lambda msg: state.__setitem__('pose', msg), qos_profile_sensor_data)
 node.create_subscription(String, '/mpc/link_status', lambda msg: state.__setitem__('link', json.loads(msg.data)), 10)
 node.create_subscription(String, '/mpc/setpoint_status', lambda msg: state.__setitem__('sp', json.loads(msg.data)), 10)
 

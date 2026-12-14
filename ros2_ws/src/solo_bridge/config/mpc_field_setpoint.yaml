@@ -2,7 +2,7 @@
 # the centre (25, 25), so goals can lie in every direction: up to ~23 m before
 # GOAL_CLAMP_MARGIN, and solo_link hovers 1 m outside the 50 x 50 m bounds.
 # World +y = the Solo's nose while it sits on the ground before arming
-# (solo_link.field_yaw_deg: takeoff_heading), world +x = to its right.
+# (solo_link.single_takeoff_frame: true), world +x = to its right.
 description: real Solo outdoors, setpoint test, takeoff at the centre of a 50 x 50 m field
 world_name: field
 xlim: [0, 50]

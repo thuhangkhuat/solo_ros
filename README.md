@@ -44,7 +44,10 @@ docker compose build        # lần đầu lâu hơn: pycddlib, pydecomp biên d
 docker exec -it solo bash
 ros2 launch solo_mpc_hardware controller.launch.py
 ```
-Log build có dòng `MPC numerical imports OK` là thư viện số đã sẵn sàng. Log MPC ghi vào `runs/`;
+Log build có dòng `MPC numerical imports OK` và `Rust native MPC solver OK` là thư viện số đã sẵn sàng.
+Mặc định MPC dùng backend **Rust thuần** (`SOLO_MPC_BACKEND=rust-native`, chứa `ripopt` + `rmumps` trong `rust/`,
+build multi-stage với `-C target-cpu=native` cho Pi 4/Pi 5); đặt `SOLO_MPC_BACKEND=python` trong `.env`
+(hoặc `bench_solver ... --backend python`) nếu muốn quay về CasADi + IPOPT để đối chiếu. Log MPC ghi vào `runs/`;
 kernel numba biên dịch lần đầu được giữ trong volume `numba-cache`.
 
 Hướng dẫn bay từng bước cho cả 2 test (người lái, lấy lại quyền, sự cố): [docs/huong_dan_bay_mpc.md](docs/huong_dan_bay_mpc.md).

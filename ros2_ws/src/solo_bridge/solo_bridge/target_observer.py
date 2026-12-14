@@ -1,10 +1,10 @@
-"""AprilTag bundle on the ground robot -> /uav1/target/observation (world) for the MPC (target_mode: camera).
+"""AprilTag bundle on the ground robot -> /<uav>/target/observation (world) for the MPC (target_mode: camera).
 
     /<vehicle>/camera/detections  apriltag_msgs/AprilTagDetectionArray (in, apriltag_ros)
     TF <vehicle>/base_link -> <vehicle>/tag36h11:<id>  (in: static mount + apriltag_ros PnP pose)
-    /uav1/mpc/pose                PoseStamped, world (in, solo_link): position + heading
-    /uav1/target/observation      PoseStamped, world (out, stamped with the image time)
-    /mpc/target_status            std_msgs/String JSON (out, 2 Hz): seen, age, tags, body/world position
+    /<uav>/mpc/pose                PoseStamped, world (in, solo_link): position + heading
+    /<uav>/target/observation      PoseStamped, world (out, stamped with the image time)
+    [/<uav>]/mpc/target_status            std_msgs/String JSON (out, 2 Hz): seen, age, tags, body/world position
 
 The target is the bundle centre (the centre of its reference tag, tag 0): a large
 tag in the middle and small tags around it, all on one sheet. Each detected tag
@@ -46,6 +46,7 @@ from std_msgs.msg import String
 from tf2_ros import Buffer, TransformListener
 
 from solo_mpc_hardware.core.sensors import PoseHistory
+from solo_mpc_hardware.fleet import mpc_prefix, select_uav
 from solo_mpc_hardware.ros_utils import pose_arrays, pose_message, qos_profile_sensor_data, run_node, seconds
 
 DEFAULTS = dict(bundle=[[0, 0.0, 0.0]], tag_frame=["left", "down"], vehicle=None, aim="camera")
@@ -85,10 +86,11 @@ def bundle_centre(poses, offsets, weights=None):
 class TargetObserver(Node):
     def __init__(self, args):
         super().__init__("target_observer")
-        if len(args.names) != 1:
-            raise ValueError("target_observer serves exactly one vehicle")
         self.args = args
-        self.name = n = args.names[0]
+        requested = self.declare_parameter("uav_name", args.uav or "").value
+        if args.uav and requested != args.uav:
+            raise ValueError("uav_name and --uav must match")
+        self.name = n = select_uav(args.names, requested)
         cfg = {**DEFAULTS, **args.settings_data.get("target_observer", {})}
         if "tag_id" in cfg:
             raise ValueError("target_observer.tag_id is replaced by bundle: [[id, 0, 0]]")
@@ -109,7 +111,7 @@ class TargetObserver(Node):
         self.n_frames = self.n_seen = 0
         self.problem = "no detections message yet"
         self.pub = self.create_publisher(PoseStamped, f"/{n}/target/observation", 10)
-        self.status_pub = self.create_publisher(String, "/mpc/target_status", 10)
+        self.status_pub = self.create_publisher(String, f"{mpc_prefix(args.names, n)}/target_status", 10)
         self.create_subscription(PoseStamped, f"/{n}/mpc/pose", self.on_pose, qos_profile_sensor_data)
         self.create_subscription(AprilTagDetectionArray, f"/{v}/camera/detections", self.on_detections,
                                  qos_profile_sensor_data)

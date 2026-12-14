@@ -18,6 +18,8 @@ target_mode: ground_truth
 # and the altitude drawn in RViz; solo.yaml keeps 3.0 m for camera tracking.
 flight_altitude: 1.5
 solo_link:
+  single_takeoff_frame: true  # standalone test: parked nose = +Y, scenario start offset
+  origin_samples: 20
   enable_altitude_range: [1.0, 3.5]
 
 params:

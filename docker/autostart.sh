@@ -23,11 +23,29 @@ mkdir -p "$logdir"
   || echo "autostart: colcon build FAILED - see runs/autostart/build.log (using the previous build)"
 source /ros2_ws/install/setup.bash
 pids=()
+router_pid=
+bridge_requested=
 IFS=',' read -ra items <<< "${AUTOSTART:-}"
 for item in "${items[@]}"; do
   item="$(echo "$item" | tr -d '[:space:]')"
   case "$item" in
     sensors|bridge)
+      if [[ "$item" == bridge && -n "$bridge_requested" ]]; then
+        continue
+      fi
+      [[ "$item" == bridge ]] && bridge_requested=1
+      if [[ "$item" == bridge && "${BRIDGE_PROTOCOL:-mavlink}" == mavlink ]]; then
+        mavlink-routerd -t 0 -e 127.0.0.1:14540 -e "${GCS_IP:-192.168.2.100}:14550" \
+          /dev/ttyAMA0:921600 >> "$logdir/mavlink-router.log" 2>&1 &
+        router_pid=$!
+        sleep 0.3
+        if ! kill -0 "$router_pid" 2>/dev/null; then
+          echo "autostart: router failed, skipping bridge - see runs/autostart/mavlink-router.log" >&2
+          router_pid=
+          continue
+        fi
+        echo "autostart: mavlink-routerd (pid $router_pid)"
+      fi
       echo "=== $(date -Is) autostart $item" >> "$logdir/$item.log"
       ros2 launch solo_bridge "$item.launch.py" >> "$logdir/$item.log" 2>&1 &
       pids+=($!)
@@ -46,6 +64,10 @@ stop() {
   if [ ${#pids[@]} -gt 0 ]; then
     kill -INT "${pids[@]}" 2>/dev/null
     wait "${pids[@]}"          # only the launches, not the idle sleep
+  fi
+  if [[ -n "$router_pid" ]]; then
+    kill -TERM "$router_pid" 2>/dev/null
+    wait "$router_pid"
   fi
   exit 0
 }

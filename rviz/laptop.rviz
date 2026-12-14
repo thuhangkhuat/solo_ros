@@ -1,4 +1,3 @@
-# Template: scripts/view_laptop.sh replaces SOLO_NAME with the vehicle (solo1/solo2/solo3)
 Panels:
   - Class: rviz_common/Displays
     Name: Displays
@@ -9,7 +8,7 @@ Visualization Manager:
       Name: Grid
       Enabled: true
       Cell Size: 0.5
-      Plane Cell Count: 20
+      Plane Cell Count: 60
       Reference Frame: <Fixed Frame>
       Value: true
     - Class: rviz_default_plugins/TF
@@ -21,10 +20,10 @@ Visualization Manager:
       Marker Scale: 0.5
       Value: true
     - Class: rviz_default_plugins/LaserScan
-      Name: LiDAR /scan
+      Name: solo1 LiDAR
       Enabled: true
       Topic:
-        Value: /SOLO_NAME/scan
+        Value: /solo1/scan
         Depth: 5
         Durability Policy: Volatile
         History Policy: Keep Last
@@ -36,10 +35,60 @@ Visualization Manager:
       Decay Time: 0
       Value: true
     - Class: rviz_default_plugins/Image
-      Name: Camera (decompressed on laptop)
+      Name: solo1 Camera
       Enabled: true
       Topic:
-        Value: /SOLO_NAME/camera/image_laptop
+        Value: /solo1/camera/image_laptop
+        Depth: 1
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+      Value: true
+    - Class: rviz_default_plugins/LaserScan
+      Name: solo2 LiDAR
+      Enabled: true
+      Topic:
+        Value: /solo2/scan
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+      Style: Flat Squares
+      Size (m): 0.05
+      Color Transformer: FlatColor
+      Color: 60; 230; 120
+      Decay Time: 0
+      Value: true
+    - Class: rviz_default_plugins/Image
+      Name: solo2 Camera
+      Enabled: true
+      Topic:
+        Value: /solo2/camera/image_laptop
+        Depth: 1
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+      Value: true
+    - Class: rviz_default_plugins/LaserScan
+      Name: solo3 LiDAR
+      Enabled: true
+      Topic:
+        Value: /solo3/scan
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+      Style: Flat Squares
+      Size (m): 0.05
+      Color Transformer: FlatColor
+      Color: 70; 170; 255
+      Decay Time: 0
+      Value: true
+    - Class: rviz_default_plugins/Image
+      Name: solo3 Camera
+      Enabled: true
+      Topic:
+        Value: /solo3/camera/image_laptop
         Depth: 1
         Durability Policy: Volatile
         History Policy: Keep Last
@@ -48,7 +97,7 @@ Visualization Manager:
   Enabled: true
   Global Options:
     Background Color: 48; 48; 48
-    Fixed Frame: SOLO_NAME/base_link
+    Fixed Frame: world
     Frame Rate: 30
   Name: root
   Tools:
@@ -56,7 +105,7 @@ Visualization Manager:
   Views:
     Current:
       Class: rviz_default_plugins/Orbit
-      Distance: 8
+      Distance: 28
       Focal Point:
         X: 0
         Y: 0

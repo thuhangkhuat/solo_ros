@@ -17,12 +17,13 @@ setup(
     zip_safe=True,
     maintainer='Thuhang',
     maintainer_email='todo@todo.com',
-    description='Serial text bridge between ROS 2 and 3DR Solo',
+    description='ROS 2 bridge to 3DR Solo via MAVLink or serial text',
     license='MIT',
     entry_points={
         'console_scripts': [
             'bridge_node = solo_bridge.bridge_node:main',
             'teleop_key = solo_bridge.teleop_key:main',
+            'swarm_commander = solo_bridge.swarm_commander:main',
             'sensor_monitor = solo_bridge.sensor_monitor:main',
             'c270_camera = solo_bridge.c270_camera:main',
             'mpc_setpoint = solo_bridge.mpc_setpoint:main',   # needs solo_mpc_hardware (Pi container)

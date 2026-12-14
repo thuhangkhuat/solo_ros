@@ -25,7 +25,7 @@ cat > "$qos" <<EOF
   reliability: reliable
 EOF
 cfg="$(mktemp --suffix .rviz)"
-sed "s|SOLO_NAME|$v|g" "$dir/rviz/laptop.rviz" > "$cfg"
+sed "s|SOLO_NAME|$v|g" "$dir/rviz/single.rviz" > "$cfg"
 
 # Play every topic except cmd_vel
 topics=$(ros2 bag info "$bag" | grep -o 'Topic: [^ ]*' | awk '{print $2}' | grep -v '/cmd_vel$')

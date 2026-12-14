@@ -1,0 +1,34 @@
+# Shared XY frame. For fixed mode replace both nulls with measured coordinates.
+origin_mode: from_uav
+origin_uav: uav1
+origin_lat: null
+origin_lon: null
+field_yaw_deg: 0.0  # CCW from east; 0 = east/north
+description: Three-link bench example, 50 x 50 m ENU
+world_name: field
+xlim: [-25, 25]
+ylim: [-25, 25]
+viewing_radius: 0.8     # C270 square FOV at 3 m: 3 tan(16.5 deg) - 0.168/2 (docs/C270_CAMERA.md)
+tar_max_speed: 0.6
+
+starts:                 # [x, y, z]: z must equal flight_altitude
+  - [0, 0, 3]
+  - [10, 0, 3]
+  - [5, 5, 3]
+
+target:
+  waypoints:            # loader requirement only; the target comes from AprilTag detections
+    - [20, 20]
+
+obstacles:
+  rects: []
+  circles: []
+
+params:
+  GRID_RESOLUTION: 0.15
+  LOCAL_PLAN_RADIUS: 10
+  UNKNOWN_POLICY: optimistic
+  UNKNOWN_COST: 1.5
+  TARGET_REPLAN_THRESHOLD: 0.6
+  PATH_DEVIATION_THRESHOLD: 1.0
+  GRID_CELLS: [[-1, 0], [1, 0]]

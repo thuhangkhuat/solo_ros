@@ -1,0 +1,26 @@
+[package]
+name = "uav3d-mpc"
+version = "0.1.0"
+edition = "2021"
+description = "Rust port of the upstream parametric NMPC (motion_planning_MPC/mpc_problem.py), solved with the same IPOPT build CasADi uses"
+license = "MIT"
+publish = false
+
+[lib]
+name = "uav3d_mpc"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+ripopt = { path = "../ripopt" }
+rmumps = { path = "../rmumps" }
+
+[features]
+default = []
+# optional: link the IPOPT C library from the CasADi wheel (Engine::Ipopt)
+ipopt-c = []
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "unwind"

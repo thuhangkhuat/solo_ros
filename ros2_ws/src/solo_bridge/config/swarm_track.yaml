@@ -1,0 +1,6 @@
+# Keep the AprilTag bundle and gains, use the shared swarm_field world frame.
+base: mpc_track.yaml
+flight_altitude: 3.0
+solo_link:
+  single_takeoff_frame: false
+  origin_samples: 200

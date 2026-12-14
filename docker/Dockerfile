@@ -1,5 +1,33 @@
 FROM ghcr.io/astral-sh/uv:0.12.17 AS uv
 
+# Pure-Rust native IPOPT + MUMPS solver (ripopt + rmumps) built in an isolated stage so
+# the runtime image only ships the ~1.1 MB shared library (matching Ubuntu 22.04 glibc).
+FROM ros:humble-ros-base-jammy AS rust-builder
+ENV DEBIAN_FRONTEND=noninteractive
+ARG RUST_TARGET_CPU=native
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      build-essential ca-certificates curl \
+    && rm -rf /var/lib/apt/lists/*
+RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
+      | sh -s -- -y --profile minimal --default-toolchain stable
+ENV PATH=/root/.cargo/bin:$PATH
+WORKDIR /build
+COPY rust ./rust
+RUN RUSTFLAGS="-C target-cpu=${RUST_TARGET_CPU}" \
+    cargo build --release --manifest-path rust/uav3d-mpc/Cargo.toml
+
+FROM ros:humble-ros-base-jammy AS router-builder
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      build-essential ca-certificates git meson ninja-build pkg-config \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /build
+# mavlink-router v4, including its pinned MAVLink headers.
+RUN git clone https://github.com/mavlink-router/mavlink-router.git . \
+ && git checkout 42529d55b665e0a9a29e424e186f514c56c2e5b5 \
+ && git submodule update --init --recursive \
+ && meson setup build --buildtype=release -Dsystemdsystemunitdir=/lib/systemd/system \
+ && ninja -C build src/mavlink-routerd
+
 FROM ros:humble-ros-base-jammy
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -45,8 +73,18 @@ ENV PYTHONPATH=/opt/venvs/mpc/lib/python3.10/site-packages \
 RUN mkdir -p /var/cache/numba \
  && python3 -c "import casadi, numba, cdd, _pydecomp, numpy; print('MPC numerical imports OK', numpy.__version__)"
 
+COPY --from=rust-builder /build/rust/uav3d-mpc/target/release/libuav3d_mpc.so /opt/mpc/libuav3d_mpc.so
+ENV SOLO_MPC_RS_LIB=/opt/mpc/libuav3d_mpc.so
+
+COPY --from=router-builder /build/build/src/mavlink-routerd /usr/local/bin/mavlink-routerd
+RUN uv pip install --python /opt/venvs/mpc/bin/python pymavlink==2.4.50 \
+ && mavlink-routerd --help >/dev/null \
+ && python3 -c "from pymavlink import mavutil"
+
 COPY ros2_ws/src ./src
-RUN . /opt/ros/humble/setup.sh && colcon build --symlink-install --base-paths src ext
+RUN . /opt/ros/humble/setup.sh && colcon build --symlink-install --base-paths src ext \
+ && . /ros2_ws/install/setup.sh \
+ && python3 -c "from solo_mpc_hardware.core.mpc_rust import load_library; load_library(); print('Rust native MPC solver OK')"
 
 RUN echo 'source /opt/ros/humble/setup.bash && source /ros2_ws/install/setup.bash' >> /root/.bashrc
 COPY docker/entrypoint.sh /entrypoint.sh

@@ -18,6 +18,7 @@ from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, OpaqueFunction
 from launch.substitutions import EnvironmentVariable, LaunchConfiguration
 from launch_ros.actions import Node
+from solo_mpc_hardware.fleet import fleet_names, select_uav
 
 
 def nodes(context):
@@ -27,14 +28,19 @@ def nodes(context):
     # fleet: solo.yaml holds the uavs list (the fleet file is read without `base:`)
     arguments = ['--fleet', get('fleet'), '--scenario', get('scenario'),
                  '--settings', get('settings'), '--run-dir', run_dir]
+    names = fleet_names(get('fleet'))
+    if len(names) != 1:
+        raise ValueError('The setpoint test requires a single-UAV fleet')
+    uav = select_uav(names, get('uav_name'))
+    local_arguments = arguments + ['--uav', uav]
     parameters = [{'use_sim_time': False}]
     return [
         Node(package='solo_mpc_hardware', executable='controller', arguments=arguments,
              parameters=parameters, output='screen',
-             remappings=[('/uav1/scan', get('scan_topic'))]),
-        Node(package='solo_mpc_hardware', executable='solo_link', arguments=arguments,
+             remappings=[(f'/{uav}/scan', get('scan_topic'))]),
+        Node(package='solo_mpc_hardware', executable='solo_link', arguments=local_arguments,
              parameters=parameters, output='screen'),
-        Node(package='solo_bridge', executable='mpc_setpoint', arguments=arguments,
+        Node(package='solo_bridge', executable='mpc_setpoint', arguments=local_arguments,
              parameters=parameters, output='screen'),
     ]
 
@@ -47,6 +53,7 @@ def generate_launch_description():
         DeclareLaunchArgument('settings', default_value=str(here / 'mpc_setpoint.yaml')),
         DeclareLaunchArgument('fleet', default_value=str(mpc / 'solo.yaml')),
         DeclareLaunchArgument('scenario', default_value=str(here / 'mpc_field_setpoint.yaml')),
+        DeclareLaunchArgument('uav_name', default_value='', description='Required for multi-UAV fleets'),
         DeclareLaunchArgument('scan_topic', default_value=['/', EnvironmentVariable('SOLO_NAME', default_value='solo3'), '/scan']),
         DeclareLaunchArgument('run_dir', default_value='',
                               description='default: /ros2_ws/runs/mpc/<date_time>'),

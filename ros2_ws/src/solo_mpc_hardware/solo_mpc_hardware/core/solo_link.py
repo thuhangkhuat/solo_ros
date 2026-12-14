@@ -2,9 +2,9 @@
 
 The Solo's text relay reports the EKF's global position, ENU velocity and compass
 heading, and accepts only velocity commands (no yaw, no position setpoints).
-`world` is the controller's map frame: its origin is placed so the vehicle's
-latched start position equals the scenario start, rotated by `field_yaw` (angle
-of world +x counter-clockwise from east). No ROS imports; see solo_link_node.
+Shared world frames map one GPS anchor to (0, 0) for every vehicle. Only the
+standalone takeoff-frame tests offset that anchor by the scenario start.
+field_yaw is the angle of world +x counter-clockwise from east.
 """
 
 import math

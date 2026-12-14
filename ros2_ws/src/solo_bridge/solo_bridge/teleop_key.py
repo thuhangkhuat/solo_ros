@@ -79,6 +79,8 @@ class TeleopKey(Node):
         dp = self.declare_parameter
         v = dp('vehicle', os.environ.get('SOLO_NAME', 'solo3')).value.strip('/')
         self.vehicle = v
+        uav = dp('uav_name', '').value
+        self.mpc_prefix = f'/{uav}/mpc' if uav else '/mpc'
         self.step_xy = float(dp('step_xy', 0.25).value)        # m/s per key press
         self.step_z = float(dp('step_z', 0.2).value)
         self.max_xy = float(dp('max_xy', 1.0).value)           # bridge clamps again (max_speed_xy)
@@ -121,12 +123,12 @@ class TeleopKey(Node):
         self.cli_mode = self.create_client(SetMode, f'/{v}/set_mode')
         self.cli_arm = self.create_client(SetBool, f'/{v}/arm')
         self.cli_takeoff = self.create_client(Takeoff, f'/{v}/takeoff')
-        self.cli_mpc = self.create_client(SetBool, '/mpc/enable')
-        self.pub_offset = self.create_publisher(Vector3, '/mpc/setpoint_offset', 10)
-        self.create_subscription(String, '/mpc/link_status', self.on_mpc_status, 10)
-        self.create_subscription(String, '/mpc/setpoint_status',
+        self.cli_mpc = self.create_client(SetBool, f'{self.mpc_prefix}/enable')
+        self.pub_offset = self.create_publisher(Vector3, f'{self.mpc_prefix}/setpoint_offset', 10)
+        self.create_subscription(String, f'{self.mpc_prefix}/link_status', self.on_mpc_status, 10)
+        self.create_subscription(String, f'{self.mpc_prefix}/setpoint_status',
                                  lambda m: setattr(self, 'sp_status', (json.loads(m.data), time.monotonic())), 10)
-        self.create_subscription(String, '/mpc/target_status',
+        self.create_subscription(String, f'{self.mpc_prefix}/target_status',
                                  lambda m: setattr(self, 'tag_status', (json.loads(m.data), time.monotonic())), 10)
         self.create_timer(1.0 / self.rate, self.publish_cmd)
 
@@ -253,7 +255,7 @@ class TeleopKey(Node):
             say('MPC already has control (any move key / SPACE takes it back)')
             return
         if not self.cli_mpc.service_is_ready():
-            say('MPC: /mpc/enable not available - start it on the Pi: bash scripts/mpc_pi.sh start')
+            say(f'MPC: {self.mpc_prefix}/enable not available - start it on the Pi: bash scripts/mpc_pi.sh start')
             return
         self.stop()
         say('MPC enable ...')

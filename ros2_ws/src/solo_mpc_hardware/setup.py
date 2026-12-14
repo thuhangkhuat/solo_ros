@@ -23,6 +23,7 @@ setup(
         'controller = solo_mpc_hardware.controller_node:main',
         'marker_detector = solo_mpc_hardware.perception_node:main',
         'bench_solver = solo_mpc_hardware.bench_solver:main',
+        'swarm_origin = solo_mpc_hardware.swarm_origin_node:main',
         'solo_link = solo_mpc_hardware.solo_link_node:main',
     ]},
 )

@@ -3,7 +3,7 @@
 <package format="3">
   <name>solo_bridge</name>
   <version>0.2.0</version>
-  <description>ROS 2 bridge to solo_relay (text protocol over serial)</description>
+  <description>ROS 2 bridge to 3DR Solo via MAVLink or serial text</description>
   <maintainer email="todo@todo.com">Thuhang</maintainer>
   <license>MIT</license>
   <exec_depend>rclpy</exec_depend>
