@@ -32,7 +32,9 @@ min_valid_scan_fraction: 0.5
 scan_height_tolerance: 1.0
 frame_history_tolerance: 0.3
 control_period: 0.2
-diagnostic_capture_cycles: 128  # optimizer replay records per run (bench_solver)
+diagnostic_capture_cycles: 0    # off in flight: 2 JSON writes per cycle on the SD card; a ~1 s stall
+                                # (2026-12-14, with a bag recording) timed the worker out. Set 128 to
+                                # record optimizer replays for bench_solver (bench / ground tests)
 controller_execution: parallel
 controller_worker_timeout_wall: 1.0
 controller_worker_startup_timeout_wall: 60.0  # first numba compile on the Pi

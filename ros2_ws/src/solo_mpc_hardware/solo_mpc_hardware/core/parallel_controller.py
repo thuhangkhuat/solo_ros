@@ -93,6 +93,8 @@ class Worker:
     connection: object
     pid: int | None = None
     error: str | None = None
+    starting: float | None = None   # perf_counter when a mid-flight respawn began
+    reason: str | None = None       # why it was respawned
 
 
 class ParallelTeamController(TeamController):
@@ -101,6 +103,8 @@ class ParallelTeamController(TeamController):
     def __init__(self, names, cfg, timeout=1.0, startup_timeout=30.0, sequential=False):
         super().__init__(names, cfg, local_names=[])
         self.timeout = timeout
+        self.startup_timeout = startup_timeout
+        self.restarts = 0
         self.sequential = sequential
         self.workers = {}
         self.vehicle_metrics = {}
@@ -182,13 +186,56 @@ class ParallelTeamController(TeamController):
                     messages[name] = message
                 except (EOFError, OSError, ValueError) as exc:
                     reason = f"worker_disconnected: {exc}"
-                    self._disable(name, reason)
+                    self._fail(name, phase, reason)
                     messages[name] = {"error": reason}
         for name in pending.values():
             reason = f"worker_timeout: {phase}"
-            self._disable(name, reason)
+            self._fail(name, phase, reason)
             messages[name] = {"error": reason}
         return messages
+
+    def _fail(self, name, phase, reason):
+        """Startup failures are handled by __init__; a worker lost mid-flight is respawned.
+
+        One stalled cycle (a Pi stall of ~1 s, seen in flight with bag and capture
+        writes on the SD card) used to disable the worker for the rest of the
+        session: the vehicle hovered until the pilot took over. The respawned
+        worker starts with an empty map (rebuilt from the next scans) and no
+        warm start; until it reports ready its cycles fail with worker_restarting.
+        """
+        if phase == "ready" or self.closed:
+            self._disable(name, reason)
+        else:
+            self._restart(name, reason)
+
+    def _restart(self, name, reason):
+        self._disable(name, reason)
+        self.restarts += 1
+        print(f"[parallel_controller] {name}: {reason}; respawning worker "
+              f"(restart {self.restarts})", flush=True)
+        self._spawn(name)
+        self.workers[name].starting = time.perf_counter()
+        self.workers[name].reason = reason
+
+    def _poll_restart(self, name):
+        """Non-blocking: True once a respawned worker reported ready."""
+        worker = self.workers[name]
+        try:
+            if worker.connection.poll(0):
+                message = worker.connection.recv()
+                if message.get("phase") == "ready" and message.get("error") is None:
+                    worker.pid, worker.starting = message.get("pid"), None
+                    print(f"[parallel_controller] {name}: worker ready again after "
+                          f"{worker.reason}", flush=True)
+                    return True
+                self._restart(name, f"worker_restart_failed: {message.get('error')}")
+                return False
+        except (EOFError, OSError) as exc:
+            self._restart(name, f"worker_restart_failed: {exc}")
+            return False
+        if time.perf_counter() - worker.starting > self.startup_timeout:
+            self._restart(name, "worker_restart_failed: startup timeout")
+        return False
 
     def _dispatch(self, phase, jobs):
         if self.sequential and phase == 'solve':
@@ -207,6 +254,10 @@ class ParallelTeamController(TeamController):
         pending, messages = set(), {}
         for n, job in jobs.items():
             worker = self.workers[n]
+            if worker.starting is not None and not self._poll_restart(n):
+                messages[n] = {"error": "worker_restarting"}
+                continue
+            worker = self.workers[n]
             if worker.error:
                 messages[n] = {"error": worker.error}
                 continue
@@ -215,7 +266,7 @@ class ParallelTeamController(TeamController):
                 pending.add(n)
             except (BrokenPipeError, EOFError, OSError) as exc:
                 reason = f"worker_disconnected: {exc}"
-                self._disable(n, reason)
+                self._fail(n, phase, reason)
                 messages[n] = {"error": reason}
         messages.update(self._collect(pending, phase, self.cycle, timeout))
         return messages

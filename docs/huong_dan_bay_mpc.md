@@ -86,8 +86,9 @@ Chọn độ cao trước, **phải start đúng loại**:
 
 Không có điều kiện độ cao để bấm `m` (chỉ cần trên 0.5 m); MPC **giữ nguyên độ cao lúc bấm `m`**
 (không tự leo/hạ). Độ cao trong teleop (`alt=`) là từ barometer, ngoài trời có thể trôi vài chục
-cm; người chạy laptop tự kiểm tra tag trong RViz (`bash scripts/view_laptop.sh`: ảnh camera + frame
-tag `solo3/tag36h11:<id>`) và teleop (`TAG ... h=` = độ cao thật từ camera tới mặt tag).
+cm; người chạy laptop tự kiểm tra tag trong RViz (`bash scripts/view_laptop.sh`: ảnh camera có
+viền xanh + số id trên từng tag thấy được, dòng chữ góc trái `TAG ids=0,1,...` hoặc `TAG -` màu đỏ
+khi mất tag; xử lý trên laptop, không thêm tải cho Pi) và teleop (`TAG ... h=` = độ cao thật từ camera tới mặt tag).
 
 Robot: **tối đa 0.3 m/s**, khởi động êm (tăng tốc từ từ), tránh rẽ gắt khi đang chạy nhanh
 (nhất là ở 2.0 m).
@@ -123,14 +124,47 @@ Robot: **tối đa 0.3 m/s**, khởi động êm (tăng tốc từ từ), tránh
 ### 2.3 Kết thúc
 Giống setpoint (mục 1.3). Trạng thái tag lúc đang chạy: `bash scripts/mpc_pi.sh status`.
 
+### 2.4 Tracking có vật cản (làm sau khi 2.2 đã chạy ổn không vật cản)
+
+Drone tự né vật cản do LiDAR thấy, trong lúc vẫn bám robot. Không cần lệnh hay config riêng:
+vẫn `start track` / `start track2m`, các bước bay như mục 2.2.
+
+**LiDAR chỉ quét một mặt phẳng ngang ở độ cao của drone**, tầm ~3 m. Vì vậy:
+- Vật cản phải **cao hơn độ cao bay** (cột, cây, cọc dựng đứng cao ≥ 3 m). Vật thấp (hộp, ghế,
+  người ngồi) drone không thấy, mà cũng không cần né vì drone bay qua phía trên.
+- Robot tự đi vòng qua vật (drone không lái robot). Drone thấy vật thì vòng sang phía kia,
+  giữ cách mặt vật ≥ ~0.6 m, nên trong lúc vòng robot sẽ lệch khỏi tâm ảnh.
+- Trước khi cho robot chạy: drone đứng trên robot, teleop `obs=` phải hiện đúng khoảng cách tới
+  vật (khi vật trong vòng 3 m).
+
+Kết quả sim (robot chạy thẳng 0.3 m/s, cột bán kính 0.15 m; "lệch" = khoảng cách từ đường robot
+chạy tới tâm cột):
+
+| Độ cao | Cột lệch khỏi đường robot | Thấy tag | Drone cách mặt cột | Kết quả |
+|---|---|---|---|---|
+| 2.5 m | 0.7 m | 100% | 0.78 m | ổn |
+| 2.5 m | 0.4 m | 100% | 0.61 m | ổn, robot lệch tới ~0.65 m khỏi tâm ảnh |
+| 2.0 m | 0.4 m | 92% | 0.59 m | mất tag ngắn lúc vòng qua cột, qua cột thì bám lại |
+
+Khuyến nghị:
+- Bay **2.5 m (`start track`)** khi có vật cản.
+- Lần đầu: đặt cột cách đường robot **≥ 0.7 m**, robot chạy thẳng, chậm. Ổn rồi mới đưa gần
+  hơn (0.4 m). Với 2.0 m giữ ≥ 0.7 m.
+- Không để robot đi ngay sát/chạm cột: drone không thể vừa ở trên robot vừa cách cột 0.6 m,
+  sẽ mất tag.
+- Trong lúc vòng: `ids=` còn ít tag (ví dụ chỉ 2,3) là bình thường. `TAG -` kéo dài hoặc
+  `obs=` < 0.5 m → **SPACE**.
+- Mới thử trong sim, chưa bay thật: pilot luôn sẵn sàng bấm Fly.
+
 ---
 
 ## 3. Khi nào phải lấy lại quyền ngay (SPACE hoặc nút Fly)
 
 - Solo bay về hướng không mong muốn, hoặc lắc mạnh, hoặc xuống thấp bất thường.
 - Gió mạnh làm Solo trôi, teleop báo `tracking_error` liên tục.
-- Có người/vật đi vào vùng bay. MPC né vật cản từ LiDAR nhưng chưa được thử thực tế:
-  `obs=` < 1.5 m là phải can thiệp.
+- Có người/vật đi vào vùng bay. MPC né vật cản từ LiDAR (mới thử trong sim, xem mục 2.4):
+  test setpoint / tracking không vật cản: `obs=` < 1.5 m là phải can thiệp; test có vật cản
+  (2.4): `obs=` < 0.5 m.
 - Tracking: robot sắp ra khỏi sân / sắp đâm vào vật.
 
 MPC tự cho Solo **hover** (teleop vẫn `MPC ON` nhưng lý do khác `tracking`) khi:

@@ -16,6 +16,7 @@ Visualization Manager:
       Name: TF
       Enabled: true
       Show Names: true
+      Frame Timeout: 1
       Show Axes: true
       Show Arrows: true
       Marker Scale: 0.5

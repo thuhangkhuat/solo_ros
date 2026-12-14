@@ -112,8 +112,18 @@ def velocity_command(points, elapsed, position, settings, cfg, link, hold_altitu
     hover = np.array([0.0, 0.0, altitude_rate(position[2], settings, hold_altitude)])
     if points is None or not 0 <= elapsed <= settings["command_timeout_sim"]:
         return hover, "expired_command"
+    # command_lead: sample the plan this far ahead. The FCU velocity loop lags its
+    # setpoint by ~0.3 s; commanding the plan's present velocity left the Solo
+    # faster than planned while braking, every replan started from that surplus and
+    # the stop point crept past the goal (2026-12-14 setpoint flight: 1-2 m
+    # overshoot and a limit cycle around a static goal).
+    # The lead never runs past the plan's end, nor hides a plan that is itself too old.
+    at = elapsed + link.get("command_lead", 0.0)
+    if points:
+        last = points[-1].time_from_start
+        at = min(at, max(elapsed, last.sec + last.nanosec * 1e-9))
     try:
-        xy, vxy, _ = sample_trajectory(points, elapsed)
+        xy, vxy, _ = sample_trajectory(points, at)
     except ValueError:
         return hover, "invalid_command"
     xmin, ymin, xmax, ymax = cfg["WORLD_BOUNDS"]

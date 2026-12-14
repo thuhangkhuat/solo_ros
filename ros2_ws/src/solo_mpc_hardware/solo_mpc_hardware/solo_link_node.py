@@ -35,6 +35,7 @@ LINK_DEFAULTS = dict(
     origin_samples=20,           # fixes averaged for the world origin (2 s at 10 Hz)
     field_yaw_deg=0.0,           # world +x, degrees CCW from east; "takeoff_heading": world +y = nose
     tracking_kp=0.8,             # 1/s, planned-position correction on the velocity command
+    command_lead=0.0,            # s: sample the plan ahead to cover the FCU velocity-loop lag
     max_tracking_error=1.5,      # m from the planned position -> hover
     command_speed_margin=0.1,    # m/s allowed above VMAX after correction
     geofence_margin=1.0,         # m outside the scenario bounds -> hover

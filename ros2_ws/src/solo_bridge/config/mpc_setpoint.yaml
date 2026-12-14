@@ -19,6 +19,9 @@ target_mode: ground_truth
 flight_altitude: 1.5
 solo_link:
   enable_altitude_range: [1.0, 3.5]
+  # Sample the MPC plan 0.3 s ahead: the FCU velocity loop lags by about that much.
+  # Without it the 2026-12-14 flight overshot the goal by 1-2 m and circled it.
+  command_lead: 0.3
 
 params:
   VMAX: 0.5   # m/s cruise; solo_link may add command_speed_margin (0.1) to pull back onto the plan
@@ -28,3 +31,9 @@ params:
   USE_LEAD_PURSUIT: false
   KF_PROCESS_NOISE_STD: 0.01
   TERMINAL_STOP: true   # each plan ends at rest over the goal (less overshoot on arrival)
+  # Per-step pull onto the goal. The terminal pull alone is quartic, flat within ~1 m:
+  # the 2026-12-14 flight hovered 1.8 m off the goal with near-zero commands.
+  # Headless sim (0.3 s GPS delay, 0.35 s FCU lag) with command_lead 0.3: holds within
+  # 0.05 m of the goal (without both changes: 0.4-0.9 m wander, 1.1-1.5 m overshoot).
+  # Cost: cruise drops to ~0.33 m/s (the lead samples the terminal-stop braking).
+  W_view: 10.0
