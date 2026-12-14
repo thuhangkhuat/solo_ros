@@ -1,0 +1,12 @@
+# C270 exposure for the OpenCV driver (c270_camera). Change it live from the laptop:
+#   bash scripts/camera_exposure.sh 30        # manual 3.0 ms; 0 = back to auto
+# and put the value that worked here to keep it (then deploy).
+#   exposure: 0 = camera auto exposure (indoors). N > 0 = manual N x 0.1 ms.
+#     Outdoors auto exposure meters the dark grass and burns out the white A4 sheet
+#     (2026-12-14). Sunlight: try 10-50 (1-5 ms); shade/cloud: 50-200.
+#   gain: -1 = leave the camera's value; else 0-255 (raise it in dim light instead of
+#     a longer exposure, which blurs while the drone moves).
+/**:
+  ros__parameters:
+    exposure: 0
+    gain: -1

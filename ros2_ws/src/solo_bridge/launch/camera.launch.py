@@ -52,7 +52,7 @@ def nodes(context):
                 'fps': float(get('fps')),
                 'camera_frame_id': optical,
                 'camera_info_url': info_url,
-            }])
+            }, os.path.join(share, 'config', 'camera.yaml')])
     else:
         driver = Node(
             package='v4l2_camera', executable='v4l2_camera_node', name='v4l2_camera', namespace=ns,

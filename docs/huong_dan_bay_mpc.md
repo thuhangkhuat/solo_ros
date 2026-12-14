@@ -90,6 +90,16 @@ cm; người chạy laptop tự kiểm tra tag trong RViz (`bash scripts/view_la
 viền xanh + số id trên từng tag thấy được, dòng chữ góc trái `TAG ids=0,1,...` hoặc `TAG -` màu đỏ
 khi mất tag; xử lý trên laptop, không thêm tải cho Pi) và teleop (`TAG ... h=` = độ cao thật từ camera tới mặt tag).
 
+**Phơi sáng camera (ngoài trời, làm trước khi cho robot chạy).** Camera tự động đo sáng theo cả
+ảnh (phần lớn là cỏ tối) nên tờ A4 trắng bị cháy sáng, tag nhạt hoặc không nhận (buổi 14/12). Khi
+drone đã ở trên robot, đặt phơi sáng tay từ laptop và nhìn ảnh RViz:
+```bash
+bash scripts/camera_exposure.sh 30     # 3.0 ms; nắng thử 10-50, râm/mây 50-200; 0 = tự động
+```
+Chọn giá trị mà tờ A4 trắng nhưng không cháy, ô đen của tag rõ, RViz hiện viền + id cho cả tag nhỏ
+(`TAG ids=0,1,2,3,4`). Giá trị chỉ giữ tới khi sensors khởi động lại; giá trị tốt thì ghi vào
+`ros2_ws/src/solo_bridge/config/camera.yaml` rồi deploy.
+
 Robot: **tối đa 0.3 m/s**, khởi động êm (tăng tốc từ từ), tránh rẽ gắt khi đang chạy nhanh
 (nhất là ở 2.0 m).
 
@@ -190,7 +200,7 @@ MPC tự cho Solo **hover** (teleop vẫn `MPC ON` nhưng lý do khác `tracking
 | `m` bị từ chối | Đọc thông báo: chưa GUIDED/armed, độ cao ngoài khoảng, chưa có origin. |
 | `link=LOST` trong teleop | Laptop mất Wi-Fi Pi, hoặc bridge không chạy. Kiểm tra Wi-Fi; trên Pi: `runs/autostart/bridge.log`. |
 | `obs=NO-LIDAR` / `tag=-` | sensors không chạy: xem `runs/autostart/sensors.log` trên Pi. |
-| `TAG - (tag not in view)` khi đang ở trên robot | Tag bị lóa/che, hoặc quá thấp/quá cao. Nhìn ảnh: `bash scripts/view_laptop.sh` (RViz). |
+| `TAG - (tag not in view)` khi đang ở trên robot | Tag bị lóa/che, hoặc quá thấp/quá cao. Nhìn ảnh: `bash scripts/view_laptop.sh` (RViz). Tờ A4 cháy trắng → giảm phơi sáng (`camera_exposure.sh 20`); ảnh tối → tăng. |
 | Đổi sang test khác | `mpc_pi.sh stop` → hạ cánh, disarm → `mpc_pi.sh start <test>` (origin lấy lại). |
 
 ---

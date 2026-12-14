@@ -11,6 +11,11 @@ Publishes (namespace /camera via the launch file):
   image_raw/compressed  sensor_msgs/CompressedImage (JPEG, only while subscribed; for Wi-Fi/RViz)
   camera_info           sensor_msgs/CameraInfo from camera_info_url (calibration yaml)
 
+Exposure (outdoors the auto exposure meters the whole frame, mostly dark grass, and
+burns out the white tag sheet): `exposure` 0 = camera auto, N > 0 = manual exposure
+of N x 100 us; `gain` -1 = leave as is, else 0-255. Both can be changed while
+running (scripts/camera_exposure.sh on the laptop); defaults in config/camera.yaml.
+
 For calibration use the v4l2 driver instead (camera.launch.py driver:=v4l2): its
 set_camera_info service lets the calibrator COMMIT to the yaml.
 """
@@ -23,13 +28,17 @@ import cv2
 import rclpy
 import yaml
 from cv_bridge import CvBridge
+from rcl_interfaces.msg import SetParametersResult
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import QoSProfile
 from sensor_msgs.msg import CameraInfo, CompressedImage, Image
 
 
+V4L2_CID_EXPOSURE_AUTO = 0x009a0901            # menu: 1 manual, 3 aperture priority (auto)
+V4L2_CID_EXPOSURE_ABSOLUTE = 0x009a0902        # 100 us units
 V4L2_CID_EXPOSURE_AUTO_PRIORITY = 0x009a0903   # "exposure_dynamic_framerate"
+V4L2_CID_GAIN = 0x00980913
 VIDIOC_S_CTRL = 0xC008561C                      # _IOWR('V', 28, struct v4l2_control)
 
 
@@ -68,6 +77,9 @@ class C270Camera(Node):
         self.jpeg_quality = int(dp('jpeg_quality', 80).value)
         # True lets the C270 lengthen exposure in dim light and drop below fps (6.5 Hz indoors)
         self.dynamic_framerate = bool(dp('exposure_dynamic_framerate', False).value)
+        self.exposure = int(dp('exposure', 0).value)   # 0 auto, else 100 us units
+        self.gain = int(dp('gain', -1).value)          # -1 leave, else 0-255
+        self.add_on_set_parameters_callback(self.on_params)
         url = dp('camera_info_url', '').value
 
         self.info = None
@@ -106,11 +118,38 @@ class C270Camera(Node):
             set_v4l2_control(self.device, V4L2_CID_EXPOSURE_AUTO_PRIORITY, int(self.dynamic_framerate))
         except OSError as e:
             self.get_logger().warn(f'cannot set exposure_dynamic_framerate: {e}')
+        self.apply_exposure()
         self.get_logger().info(
             f'{self.device}: {int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))}x'
             f'{int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))} @ {cap.get(cv2.CAP_PROP_FPS):.0f} fps requested '
             f'{self.fps:.0f}')
         return cap
+
+    def apply_exposure(self):
+        try:
+            if self.exposure > 0:
+                set_v4l2_control(self.device, V4L2_CID_EXPOSURE_AUTO, 1)
+                set_v4l2_control(self.device, V4L2_CID_EXPOSURE_ABSOLUTE, self.exposure)
+            else:
+                set_v4l2_control(self.device, V4L2_CID_EXPOSURE_AUTO, 3)
+            if self.gain >= 0:
+                set_v4l2_control(self.device, V4L2_CID_GAIN, self.gain)
+        except OSError as e:
+            self.get_logger().warn(f'cannot set exposure/gain: {e}')
+            return False
+        self.get_logger().info(
+            'exposure ' + (f'manual {self.exposure * 0.1:.1f} ms' if self.exposure > 0 else 'auto')
+            + (f', gain {self.gain}' if self.gain >= 0 else ''))
+        return True
+
+    def on_params(self, params):
+        changed = False
+        for p in params:
+            if p.name in ('exposure', 'gain'):
+                setattr(self, p.name, int(p.value)); changed = True
+        if changed and self.cap is not None and not self.apply_exposure():
+            return SetParametersResult(successful=False, reason='V4L2 control failed')
+        return SetParametersResult(successful=True)
 
     def loop(self):
         while self.running and rclpy.ok():
