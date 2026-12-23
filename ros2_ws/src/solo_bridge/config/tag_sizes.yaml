@@ -1,5 +1,5 @@
 # Printed size per tag id (metres, outer edge of the black square), read by camera.launch.py
 # into apriltag_ros tag.sizes. Ids not listed use `size` in apriltag.yaml.
-# Robot: one tag36h11 id 0, 17.2 cm, flat on top, centre over the robot centre (2026-12-23;
+# Robot: one tag36h11 id 1, 17.2 cm, flat on top, centre over the robot centre (2026-12-23;
 # replaced the 5-tag A4 bundle, whose 6.6 cm corner tags were never detected outdoors).
-0: 0.172
+1: 0.172

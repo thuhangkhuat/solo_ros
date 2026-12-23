@@ -4,7 +4,7 @@
     image_transport: raw
     family: 36h11
     size: 0.168               # tag edge in metres (outer edge of the black square) for ids not in
-                              # tag_sizes.yaml (the robot tag: 0.172 there)
+                              # tag_sizes.yaml (the robot tag, id 1: 0.172 there)
     max_hamming: 0            # reject detections that needed bit corrections
     detector:
       threads: 2

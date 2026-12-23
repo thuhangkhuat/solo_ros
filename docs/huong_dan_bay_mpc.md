@@ -4,7 +4,7 @@ Hai bài test, làm theo thứ tự:
 
 1. **Setpoint**: MPC đưa Solo tới một điểm cố định (5 m phía trước). Kiểm tra cả chuỗi
    GPS → MPC → lệnh vận tốc trước khi có robot.
-2. **Tracking**: MPC bám theo AprilTag (id 0, 17.2 cm) dán trên robot.
+2. **Tracking**: MPC bám theo AprilTag (id 1, 17.2 cm) dán trên robot.
 
 Cần 2 người: **pilot** cầm tay khiển (cất cánh, hạ cánh, lấy lại quyền) và **người chạy laptop**
 (teleop + script). MPC chỉ điều khiển khi đang bay; cất cánh và hạ cánh luôn do pilot.
@@ -17,7 +17,7 @@ Cần 2 người: **pilot** cầm tay khiển (cất cánh, hạ cánh, lấy l�
 - Nếu có sửa code, deploy rồi kiểm tra: `bash scripts/deploy_pi.sh pi@10.42.0.1`
   (Pi không có internet; deploy chỉ chép code và build lại, không cài gì thêm).
 - Sạc pin Solo, pin Pi, tay khiển, laptop.
-- Test tracking: tag id 0 (17.2 cm) dán **phẳng, mặt in lên** trên robot, tâm tag ở
+- Test tracking: tag id 1 (17.2 cm) dán **phẳng, mặt in lên** trên robot, tâm tag ở
   giữa robot. Xoay hướng nào cũng được. Không bọc nilon/giấy bóng (lóa).
 
 **Ở sân**
@@ -87,7 +87,7 @@ Chọn độ cao trước, **phải start đúng loại**:
 Không có điều kiện độ cao để bấm `m` (chỉ cần trên 0.5 m); MPC **giữ nguyên độ cao lúc bấm `m`**
 (không tự leo/hạ). Độ cao trong teleop (`alt=`) là từ barometer, ngoài trời có thể trôi vài chục
 cm; người chạy laptop tự kiểm tra tag trong RViz (`bash scripts/view_laptop.sh`: ảnh camera có
-viền xanh + số id trên tag thấy được, dòng chữ góc trái `TAG ids=0` hoặc `TAG -` màu đỏ
+viền xanh + số id trên tag thấy được, dòng chữ góc trái `TAG ids=1` hoặc `TAG -` màu đỏ
 khi mất tag; xử lý trên laptop, không thêm tải cho Pi) và teleop (`TAG ... h=` = độ cao thật từ camera tới mặt tag).
 
 **Phơi sáng camera (ngoài trời, làm trước khi cho robot chạy).** Camera tự động đo sáng theo cả
@@ -96,7 +96,7 @@ drone đã ở trên robot, đặt phơi sáng tay từ laptop và nhìn ảnh R
 ```bash
 bash scripts/camera_exposure.sh 30     # 3.0 ms; nắng thử 10-50, râm/mây 50-200; 0 = tự động
 ```
-Chọn giá trị mà nền trắng của tag không cháy, ô đen rõ, RViz hiện `TAG ids=0` liên tục (không
+Chọn giá trị mà nền trắng của tag không cháy, ô đen rõ, RViz hiện `TAG ids=1` liên tục (không
 chập chờn). Giá trị chỉ giữ tới khi sensors khởi động lại; giá trị tốt thì ghi vào
 `ros2_ws/src/solo_bridge/config/camera.yaml` rồi deploy.
 
@@ -115,7 +115,7 @@ Robot: **tối đa 0.3 m/s**, khởi động êm (tăng tốc từ từ), tránh
 ### 2.2 Bay
 1. Pilot cất cánh lên độ cao bay (~2.5 m, hoặc ~2.0 m với `track2m`).
 2. Pilot đưa Solo **lên phía trên robot đang đứng yên**, tới khi teleop hiện
-   `TAG fwd=... right=... ids=0` (thấy tag). `fwd`/`right` là vị trí tâm tag so với
+   `TAG fwd=... right=... ids=1` (thấy tag). `fwd`/`right` là vị trí tâm tag so với
    tâm ảnh (m), càng gần 0 càng tốt.
 3. **Chỉ khi teleop đang hiện `TAG fwd=...`**: `G` (GUIDED) → `m`. Teleop hiện `MPC ON tracking`.
    Kiểm tra `h=` gần độ cao muốn bay (~2.3 m với `track`, ~1.8 m với `track2m`: `h` tính từ

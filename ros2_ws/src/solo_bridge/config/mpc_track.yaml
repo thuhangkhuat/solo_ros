@@ -16,7 +16,7 @@ solo_link:
 
 target_observer:
   bundle:                 # tags on the robot: [id, x, y] m from the robot centre (x right, y down,
-    - [0, 0.0, 0.0]       # reading the tag upright). One 17.2 cm tag 0 (tag_sizes.yaml); more tags
+    - [1, 0.0, 0.0]       # reading the tag upright). One 17.2 cm tag id 1 (tag_sizes.yaml); more tags
                           # (a multi-tag sheet) can be listed here with their printed offsets
   tag_frame: [left, down] # apriltag_ros tag frame x, y vs the print (checked on the Pi: spread 1-3 cm)
 
