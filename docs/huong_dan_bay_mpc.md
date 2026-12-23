@@ -91,10 +91,11 @@ viền xanh + số id trên tag thấy được, dòng chữ góc trái `TAG ids
 khi mất tag; xử lý trên laptop, không thêm tải cho Pi) và teleop (`TAG ... h=` = độ cao thật từ camera tới mặt tag).
 
 **Phơi sáng camera (ngoài trời, làm trước khi cho robot chạy).** Camera tự động đo sáng theo cả
-ảnh (phần lớn là cỏ tối) nên tờ A4 trắng bị cháy sáng, tag nhạt hoặc không nhận (buổi 14/12). Khi
-drone đã ở trên robot, đặt phơi sáng tay từ laptop và nhìn ảnh RViz:
+ảnh (phần lớn là cỏ tối) nên tờ A4 trắng bị cháy sáng, tag nhạt hoặc không nhận (buổi 14/12).
+Mặc định giờ là phơi sáng tay **15** (1.5 ms, chọn khi nắng trên cỏ 23/12). Trời râm/mây hoặc ảnh
+quá tối thì tăng, trong nhà thì về 0 (tự động). Khi drone đã ở trên robot, chỉnh từ laptop và nhìn RViz:
 ```bash
-bash scripts/camera_exposure.sh 30     # 3.0 ms; nắng thử 10-50, râm/mây 50-200; 0 = tự động
+bash scripts/camera_exposure.sh 30     # 3.0 ms; nắng 10-30, râm/mây 50-200; 0 = tự động (số âm cũng = tự động)
 ```
 Chọn giá trị mà nền trắng của tag không cháy, ô đen rõ, RViz hiện `TAG ids=1` liên tục (không
 chập chờn). Giá trị chỉ giữ tới khi sensors khởi động lại; giá trị tốt thì ghi vào

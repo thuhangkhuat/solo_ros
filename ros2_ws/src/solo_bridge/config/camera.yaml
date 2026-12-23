@@ -4,9 +4,11 @@
 #   exposure: 0 = camera auto exposure (indoors). N > 0 = manual N x 0.1 ms.
 #     Outdoors auto exposure meters the dark grass and burns out the white A4 sheet
 #     (2026-12-14). Sunlight: try 10-50 (1-5 ms); shade/cloud: 50-200.
+#     15 (1.5 ms) chosen in sun on grass 2026-12-23 (30 near-saturated the sheet).
+#     Indoors 15 is too dark: set 0 (auto) live or here.
 #   gain: -1 = leave the camera's value; else 0-255 (raise it in dim light instead of
 #     a longer exposure, which blurs while the drone moves).
 /**:
   ros__parameters:
-    exposure: 0
+    exposure: 15
     gain: -1
