@@ -4,12 +4,12 @@
     image_transport: raw
     family: 36h11
     size: 0.168               # tag edge in metres (outer edge of the black square) for ids not in
-                              # tag_sizes.yaml (the robot bundle: 0.105 / 0.066 there)
+                              # tag_sizes.yaml (the robot tag: 0.172 there)
     max_hamming: 0            # reject detections that needed bit corrections
     detector:
       threads: 2
-      decimate: 1.0           # full resolution: the 6.6 cm bundle tags need it at 2-2.5 m (2.0 drops
-                              # them: bench bag shrunk to 2.5 m, tags 1/4 0-3%); ~2x CPU, see README
+      decimate: 2.0           # half resolution: the 17.2 cm robot tag is ~70 px wide at 2.5 m, and
+                              # ~half the CPU of 1.0 (1.0 was needed only for the old 6.6 cm tags)
       blur: 0.0
       refine: true
       sharpening: 0.25
