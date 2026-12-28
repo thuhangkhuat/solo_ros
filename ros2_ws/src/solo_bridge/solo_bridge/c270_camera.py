@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""C270 driver through OpenCV with a real frame-rate setting (default 10 Hz).
+"""C270 driver through OpenCV with a real frame-rate setting (default 20 Hz).
 
 v4l2_camera 0.6.2 (Humble) has no frame-rate parameter and the UVC driver resets
 the rate to 30 fps whenever the format is set, so the rate is chosen here with
@@ -20,9 +20,11 @@ For calibration use the v4l2 driver instead (camera.launch.py driver:=v4l2): its
 set_camera_info service lets the calibrator COMMIT to the yaml.
 """
 import fcntl
+import math
 import os
 import struct
 import threading
+import time
 
 import cv2
 import rclpy
@@ -72,7 +74,11 @@ class C270Camera(Node):
         self.device = dp('video_device', '/dev/c270').value
         self.width = int(dp('width', 640).value)
         self.height = int(dp('height', 480).value)
-        self.fps = float(dp('fps', 10.0).value)
+        self.fps = float(dp('fps', 20.0).value)
+        self.preview_fps = float(dp('preview_fps', 5.0).value)
+        if not math.isfinite(self.preview_fps) or self.preview_fps < 0.0:
+            raise ValueError('preview_fps must be finite and non-negative')
+        self.next_preview = 0.0
         self.frame_id = dp('camera_frame_id', 'camera_optical').value
         self.jpeg_quality = int(dp('jpeg_quality', 80).value)
         # True lets the C270 lengthen exposure in dim light and drop below fps (6.5 Hz indoors)
@@ -181,7 +187,10 @@ class C270Camera(Node):
         if self.info is not None:
             self.info.header.stamp, self.info.header.frame_id = stamp, self.frame_id
             self.pub_info.publish(self.info)
-        if self.pub_jpg.get_subscription_count() > 0:
+        now = time.monotonic()
+        if (self.preview_fps > 0.0 and now >= self.next_preview
+                and self.pub_jpg.get_subscription_count() > 0):
+            self.next_preview = now + 1.0 / self.preview_fps
             ok, jpg = cv2.imencode('.jpg', frame, [cv2.IMWRITE_JPEG_QUALITY, self.jpeg_quality])
             if ok:
                 msg = CompressedImage(format='jpeg', data=jpg.tobytes())

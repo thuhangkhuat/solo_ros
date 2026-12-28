@@ -79,6 +79,11 @@ class SoloLink(Node):
         self.enabled = False
         self.hold_altitude = None               # m, set at enable when enable_altitude_range is used
         self.last_reason = None
+        self.guard_observation = self.declare_parameter("guard_target_observation", False).value
+        self.observation_timeout = 0.5
+        self.observation_stamp = None
+        self.observation_count = 0
+        self.resume_after = None
         self.log = (open(Path(args.run_dir, "solo_link.jsonl"), "a", buffering=1)
                     if args.run_dir else None)
 
@@ -100,6 +105,9 @@ class SoloLink(Node):
             self.create_subscription(typ, topic, cb, 10)
         self.create_subscription(JointTrajectory, f"/{n}/mpc/trajectory", self.on_trajectory,
                                  qos_profile_sensor_data)
+        if self.guard_observation:
+            self.create_subscription(PoseStamped, f"/{n}/target/observation",
+                                     self.on_observation, 10)
         self.create_service(SetBool, "/mpc/enable", self.on_enable)
         self.create_service(Trigger, "/mpc/reset_origin", self.on_reset_origin)
         self.create_timer(0.1, self.publish_state)
@@ -196,6 +204,37 @@ class SoloLink(Node):
         if msg.header.frame_id == "world" and list(msg.joint_names) == ["x", "y"]:
             self.trajectory = msg
 
+    def on_observation(self, msg):
+        stamp = seconds(msg.header.stamp)
+        now = seconds(self.get_clock().now().to_msg())
+        if msg.header.frame_id != "world" or not 0 <= now - stamp < self.observation_timeout:
+            return
+        previous = self.observation_stamp
+        if previous is not None and stamp <= previous:
+            return
+        if previous is None or now - previous >= self.observation_timeout:
+            self.observation_count = 0
+            self.resume_after = None
+            self.trajectory = None
+        self.observation_stamp = stamp
+        self.observation_count += 1
+        if self.observation_count == 3:
+            self.resume_after = now
+
+    def observation_block_reason(self, now, traj):
+        if not self.guard_observation:
+            return None
+        if self.observation_stamp is None or not 0 <= now - self.observation_stamp < self.observation_timeout:
+            self.observation_stamp = None
+            self.observation_count = 0
+            self.resume_after = None
+            return "stale_target_observation"
+        if self.resume_after is None:
+            return "waiting_for_target_observations"
+        if traj is None or seconds(traj.header.stamp) < self.resume_after:
+            return "waiting_for_target_trajectory"
+        return None
+
     def flying(self):
         return self.connected() and self.armed and self.mode == "GUIDED"
 
@@ -256,12 +295,16 @@ class SoloLink(Node):
                 self.cmd_pub.publish(Twist())
             else:
                 position = self.position[0]
-                now = self.get_clock().now().nanoseconds * 1e-9
+                now = seconds(self.get_clock().now().to_msg())
                 traj = self.trajectory
+                blocked = self.observation_block_reason(now, traj)
+                if blocked:
+                    self.trajectory = traj = None
                 elapsed = -1.0 if traj is None else now - seconds(traj.header.stamp)
                 velocity, reason = velocity_command(None if traj is None else traj.points, elapsed,
                                                     position, self.args.settings_data, self.args.cfg, self.link,
                                                     self.hold_altitude)
+                reason = blocked or reason
                 mono = time.monotonic()
                 self.commands.append((mono, np.asarray(velocity[:2], float)))
                 while self.commands and self.commands[0][0] < mono - 3.0:

@@ -82,7 +82,7 @@ bash scripts/mpc_pi.sh start track    # hoặc: start track2m (2.0 m)
 # 2. cất cánh bằng tay lên ~2.5 m (track2m ~2.0 m; không giới hạn độ cao, MPC giữ độ cao lúc bấm m;
 #    xem tag trong RViz / teleop "TAG h=" = độ cao thật camera đo tới tag), giữ phía trên robot đứng yên,
 #    teleop hiện "TAG fwd=.. right=.." -> G -> m. Drone canh tag vào giữa ảnh, SAU ĐÓ mới cho robot chạy.
-#    Mất tag > 8 s: solo_link hover (target_unavailable); phím / SPACE lấy lại quyền như test setpoint
+#    Observation cũ từ 0,5 s: solo_link đặt vận tốc ngang về 0 và giữ độ cao. Bám lại sau 3 observation hợp lệ liên tiếp và một quỹ đạo mới. Phím / SPACE lấy lại quyền như test setpoint
 bash scripts/mpc_pi.sh status         # trạng thái solo_link + tag (seen, age, fwd/right so với camera)
 ```
 
@@ -117,7 +117,7 @@ Pipeline: `/solo3/camera/image_raw` -> `rectify` -> `/solo3/camera/image_rect` -
   dùng `size` trong `config/apriltag.yaml`.
 - `decimate: 2.0`: tag 17.2 cm rộng ~70 px ở 2.5 m, đủ cho nửa độ phân giải; camera + apriltag ~25% một
   nhân Pi 5 (1.0: ~45%, chỉ cần cho tag 6.6 cm cũ).
-- Camera mặc định chạy driver OpenCV `c270_camera` ở 10 Hz (`fps:=` để đổi). Driver v4l2 không đặt được FPS.
+- Camera mặc định chạy driver OpenCV `c270_camera` ở 20 Hz cho detector onboard. JPEG preview giới hạn 5 Hz trước khi nén. Dùng `fps:=` và `preview_fps:=` với `camera.launch.py`, hoặc `camera_fps:=` và `camera_preview_fps:=` với `sensors.launch.py`. Preview bằng 0 tắt JPEG. Driver v4l2 không áp dụng các tham số này.
 - Calibrate lại (cần `ros2 launch solo_bridge camera.launch.py driver:=v4l2` để COMMIT ghi được vào yaml):
 ```bash
 xhost +local:

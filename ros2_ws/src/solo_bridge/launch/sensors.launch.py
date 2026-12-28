@@ -30,7 +30,8 @@ def generate_launch_description():
         DeclareLaunchArgument('lidar_z', default_value='0.04'),  # scan plane: base +1.5 cm, +~2.5 cm
         DeclareLaunchArgument('lidar_yaw', default_value='-1.5708'),  # LD19 0 deg = 90 deg right of the nose
         DeclareLaunchArgument('camera_device', default_value='/dev/c270'),
-        DeclareLaunchArgument('camera_fps', default_value='10.0'),
+        DeclareLaunchArgument('camera_fps', default_value='20.0'),
+        DeclareLaunchArgument('camera_preview_fps', default_value='5.0'),
         DeclareLaunchArgument('camera_driver', default_value='opencv', choices=['opencv', 'v4l2']),
         # Each include in its own scoped group: in Humble the launch arguments of an include
         # (x, y, z, yaw) otherwise leak into the next one and moved the camera TF to the LiDAR's z.
@@ -45,6 +46,6 @@ def generate_launch_description():
             IncludeLaunchDescription(
                 PythonLaunchDescriptionSource(os.path.join(launch_dir, 'camera.launch.py')),
                 launch_arguments={'vehicle': LC('vehicle'), 'device': LC('camera_device'), 'fps': LC('camera_fps'),
-                                  'driver': LC('camera_driver')}.items()),
+                                  'driver': LC('camera_driver'), 'preview_fps': LC('camera_preview_fps')}.items()),
         ]),
     ])

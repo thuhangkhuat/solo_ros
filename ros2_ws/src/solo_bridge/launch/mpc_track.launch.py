@@ -40,7 +40,7 @@ def nodes(context):
              parameters=parameters, output='screen',
              remappings=[('/uav1/scan', scan_topic)]),
         Node(package='solo_mpc_hardware', executable='solo_link', arguments=arguments,
-             parameters=parameters, output='screen'),
+             parameters=parameters + [{'guard_target_observation': True}], output='screen'),
         Node(package='solo_bridge', executable='target_observer', arguments=arguments,
              parameters=parameters, output='screen'),
     ]

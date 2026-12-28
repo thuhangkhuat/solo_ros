@@ -1,7 +1,7 @@
 """Logitech C270 -> rectify -> AprilTag detection for one Solo, under /<vehicle>/camera.
 
-    ros2 launch solo_bridge camera.launch.py                 # OpenCV driver, 10 Hz, vehicle = $SOLO_NAME
-    ros2 launch solo_bridge camera.launch.py fps:=15
+    ros2 launch solo_bridge camera.launch.py                 # OpenCV driver, 20 Hz, vehicle = $SOLO_NAME
+    ros2 launch solo_bridge camera.launch.py fps:=20 preview_fps:=5
     ros2 launch solo_bridge camera.launch.py driver:=v4l2    # 30 Hz; needed for calibration COMMIT
 
 Topics: /<vehicle>/camera/{image_raw,image_raw/compressed,camera_info,image_rect,detections}
@@ -50,6 +50,7 @@ def nodes(context):
                 'video_device': get('device'),
                 'width': 640, 'height': 480,
                 'fps': float(get('fps')),
+                'preview_fps': float(get('preview_fps')),
                 'camera_frame_id': optical,
                 'camera_info_url': info_url,
             }, os.path.join(share, 'config', 'camera.yaml')])
@@ -109,6 +110,8 @@ def generate_launch_description():
         DeclareLaunchArgument('vehicle', default_value=EnvironmentVariable('SOLO_NAME', default_value='solo3')),
         DeclareLaunchArgument('device', default_value='/dev/c270'),
         DeclareLaunchArgument('driver', default_value='opencv', choices=['opencv', 'v4l2']),
-        DeclareLaunchArgument('fps', default_value='10.0', description='opencv driver only'),
+        DeclareLaunchArgument('fps', default_value='20.0', description='OpenCV capture and detection'),
+        DeclareLaunchArgument('preview_fps', default_value='5.0',
+                              description='OpenCV JPEG preview cap; 0 disables preview'),
     ]
     return LaunchDescription(args + [OpaqueFunction(function=nodes)])
