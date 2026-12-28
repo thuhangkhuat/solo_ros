@@ -91,6 +91,7 @@ Chọn độ cao trước, **phải start đúng loại**:
 |---|---|---|
 | `start track` | ~2.5 m | thử trước; chịu được robot rẽ gấp |
 | `start track2m` | ~2.0 m | robot tăng tốc từ từ, rẽ nhẹ |
+| `start track_new` | ~3.9 m | MPC mới (có mô hình vọt lố của Solo), xem mục 2.5; chỉ bay ở sân trống |
 
 Không có điều kiện độ cao để bấm `m` (chỉ cần trên 0.5 m); MPC **giữ nguyên độ cao lúc bấm `m`**
 (không tự leo/hạ). Độ cao trong teleop (`alt=`) là từ barometer, ngoài trời có thể trôi vài chục
@@ -183,6 +184,21 @@ Khuyến nghị:
 - Trong lúc vòng: `ids=` còn ít tag (ví dụ chỉ 2,3) là bình thường. `TAG -` kéo dài hoặc
   `obs=` < 0.5 m → **SPACE**.
 - Mới thử trong sim, chưa bay thật: pilot luôn sẵn sàng bấm Fly.
+
+### 2.5 Thử `track_new` (MPC mới)
+
+Khác `track`: MPC tính luôn phần chậm và vọt lố vận tốc của Solo, bù độ trễ GPS 0.15 s, và khi mất
+tag thì coi robot chạy tiếp 4 s (`track`: 1.5 s). Cấu hình: `config/mpc_track_new.yaml`.
+**Mới chạy sim, chưa bay thật; chưa thử tránh vật cản với bản này: chỉ bay ở sân trống.**
+
+1. `bash scripts/mpc_pi.sh start track_new` và `bash scripts/bag_pi.sh start`, các bước như 2.1 và 2.2,
+   nhưng cất cánh lên **~3.9 m** (tag nằm trong ảnh nhiều hơn khi drone lắc).
+2. **Robot đứng yên 60 s.** `fwd`/`right` phần lớn nằm trong ±0.6 m; thỉnh thoảng tới ~0.9 m rồi
+   quay về là bình thường (sim cũng vậy). Lắc rộng dần thì SPACE, pilot lấy lại quyền, không cho
+   robot chạy.
+3. Đạt bước 2 thì cho robot chạy thẳng 0.1 m/s, rồi 0.2 m/s.
+4. Lệch quá ~1 m mà không quay lại, hoặc lắc rộng dần: SPACE.
+5. Quay lại bản cũ: hạ cánh, `mpc_pi.sh stop`, `mpc_pi.sh start track`.
 
 ---
 

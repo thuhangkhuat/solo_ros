@@ -6,7 +6,7 @@ import time
 from pathlib import Path
 
 import numpy as np
-from geometry_msgs.msg import Point, PoseStamped, TwistStamped
+from geometry_msgs.msg import AccelStamped, Point, PoseStamped, TwistStamped
 from mavros_msgs.msg import PositionTarget, State
 from nav_msgs.msg import Path as RosPath
 from rclpy.node import Node
@@ -18,6 +18,7 @@ from visualization_msgs.msg import Marker, MarkerArray
 
 from .core.controller import VehicleState
 from .core.coordination import path_carrot
+from .core.dynamics import velocity_commanded
 from .core.geometry import halfspace_polygon
 from .core.cycles import CycleRunner, result_is_current, stopping_mismatch
 from .core.parallel_controller import ParallelTeamController
@@ -88,6 +89,8 @@ class Controller(Node):
                 (LaserScan, "scan", self.scan),
                 (State, "mavros/state", self.state),
             ]
+            if velocity_commanded(args.cfg):
+                subscriptions.append((AccelStamped, "mpc/acceleration", self.acceleration))
             if args.settings_data["target_mode"] == "camera":
                 subscriptions.append((PoseStamped, "target/observation", self.observation))
             for typ, suffix, cb in subscriptions:
@@ -159,7 +162,7 @@ class Controller(Node):
         old = self.velocities.get(n)
         if old and stamp <= old[1]:
             return
-        if old:
+        if old and not velocity_commanded(self.args.cfg):    # else solo_link's observer: acceleration()
             estimate = (v - old[0]) / (stamp - old[1])
             prev = self.accelerations.get(n, np.zeros(3))
             self.accelerations[n] = (
@@ -167,6 +170,12 @@ class Controller(Node):
                 + 0.7 * prev
             )
         self.velocities[n] = (v, stamp)
+
+    def acceleration(self, n, msg):
+        a = msg.accel.linear
+        a = np.array([a.x, a.y, a.z])
+        if msg.header.frame_id == "world" and np.isfinite(a).all():
+            self.accelerations[n] = a
 
     def scan(self, n, msg):
         self.scans[n] = msg

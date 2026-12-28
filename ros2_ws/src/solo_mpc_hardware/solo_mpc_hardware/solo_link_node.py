@@ -18,7 +18,7 @@ import time
 from pathlib import Path
 
 import numpy as np
-from geometry_msgs.msg import PoseStamped, TransformStamped, Twist, TwistStamped
+from geometry_msgs.msg import AccelStamped, PoseStamped, TransformStamped, Twist, TwistStamped
 from mavros_msgs.msg import State
 from rclpy.node import Node
 from sensor_msgs.msg import NavSatFix, NavSatStatus
@@ -27,8 +27,9 @@ from std_srvs.srv import SetBool, Trigger
 from tf2_ros import TransformBroadcaster
 from trajectory_msgs.msg import JointTrajectory
 
-from .core.solo_link import (LocalFrame, OriginLatch, predict_state, takeoff_field_yaw, velocity_command,
-                              yaw_quaternion)
+from .core.dynamics import velocity_commanded
+from .core.solo_link import (LocalFrame, OriginLatch, VelocityLoopObserver, predict_state, takeoff_field_yaw,
+                              velocity_command, yaw_quaternion)
 from .ros_utils import pose_message, qos_profile_sensor_data, run_node, seconds
 
 LINK_DEFAULTS = dict(
@@ -52,6 +53,8 @@ LINK_DEFAULTS = dict(
     predict_measurement_delay=0.0,
     predict_command_delay=0.0,
     predict_tau=0.3,
+    # With params FCU_WN > 0 the velocity-loop model replaces predict_command_delay / predict_tau
+    # and predict_measurement_delay applies with or without MPC control (VelocityLoopObserver).
 )
 
 
@@ -76,6 +79,10 @@ class SoloLink(Node):
         self.velocity = None                    # (world xy, monotonic time) as measured
         self.commands = []                      # [(monotonic time, world vxy)] sent while enabled
         self.trajectory = None
+        self.fix = None                         # (world xyz, yaw) as measured, waiting for its velocity
+        self.observer = (VelocityLoopObserver(args.cfg["FCU_WN"], args.cfg["FCU_ZETA"],
+                                              self.link["predict_measurement_delay"])
+                         if velocity_commanded(args.cfg) else None)
         self.enabled = False
         self.hold_altitude = None               # m, set at enable when enable_altitude_range is used
         self.last_reason = None
@@ -84,6 +91,8 @@ class SoloLink(Node):
 
         self.pose_pub = self.create_publisher(PoseStamped, f"/{n}/mpc/pose", qos_profile_sensor_data)
         self.velocity_pub = self.create_publisher(TwistStamped, f"/{n}/mpc/velocity", qos_profile_sensor_data)
+        self.accel_pub = (self.create_publisher(AccelStamped, f"/{n}/mpc/acceleration", qos_profile_sensor_data)
+                          if self.observer is not None else None)
         self.state_pub = self.create_publisher(State, f"/{n}/mavros/state", qos_profile_sensor_data)
         self.cmd_pub = self.create_publisher(Twist, f"/{sv}/cmd_vel", 10)
         self.status_pub = self.create_publisher(String, "/mpc/link_status", 10)
@@ -147,6 +156,11 @@ class SoloLink(Node):
         position = np.array([*xy, self.rel_alt[0]])
         yaw = self.frame.yaw(self.heading[0])
         stamp = msg.header.stamp
+        if self.observer is not None:
+            # The bridge publishes a relay line's position first and its velocity after it:
+            # on_velocity pairs the two, so both are equally old.
+            self.fix = (position, yaw)
+            return
         delay = self.link["predict_measurement_delay"]
         if delay > 0 and self.enabled and self.velocity is not None:
             # Hand the controller where the Solo is now, not where the GPS saw it.
@@ -157,6 +171,9 @@ class SoloLink(Node):
             position = np.array([*xy, position[2]])
             stamp = self.get_clock().now().to_msg()
             self.publish_velocity(vxy, self.velocity[2], stamp)
+        self.publish_pose(position, yaw, stamp)
+
+    def publish_pose(self, position, yaw, stamp):
         self.position = (position, seconds(stamp), time.monotonic())
         self.pose_pub.publish(pose_message(position, stamp, yaw_quaternion(yaw)))
         t = TransformStamped()
@@ -172,6 +189,19 @@ class SoloLink(Node):
         v = msg.twist.linear
         xy = self.frame.vector_to_world([v.x, v.y])
         self.velocity = (xy, time.monotonic(), float(v.z))
+        if self.observer is not None:
+            if self.fix is None or not np.isfinite(xy).all():
+                return
+            (position, yaw), self.fix = self.fix, None
+            p, vxy, axy = self.observer.update(position, xy, time.monotonic(), self.commands)
+            stamp = self.get_clock().now().to_msg()
+            out = AccelStamped()
+            out.header.stamp, out.header.frame_id = stamp, "world"
+            out.accel.linear.x, out.accel.linear.y = map(float, axy)
+            self.accel_pub.publish(out)         # before the velocity: the controller pairs them
+            self.publish_velocity(vxy, v.z, stamp)
+            self.publish_pose(np.array([*p, position[2]]), yaw, stamp)
+            return
         if self.link["predict_measurement_delay"] > 0 and self.enabled:
             return                              # on_fix publishes the predicted velocity
         self.publish_velocity(xy, v.z, msg.header.stamp)

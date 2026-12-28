@@ -19,6 +19,10 @@ DEFAULTS = dict(
     UMAX=2.0,
     D_FRAC=0.0,
     ACCEL_TAU=0.2,
+    # Velocity-commanded vehicle (core/dynamics.py): natural frequency (rad/s) and damping of
+    # the autopilot's velocity loop. FCU_WN 0: off, the control is an acceleration (ACCEL_TAU).
+    FCU_WN=0.0,
+    FCU_ZETA=0.7,
     SENSING_RADIUS=6.0,
     SENSING_NEIGHBOR=5.0,
     GRID_RESOLUTION=0.15,
@@ -79,6 +83,7 @@ DEFAULTS = dict(
     MAX_FAIL_BEFORE_STOP=3,
     KF_PROCESS_NOISE_STD=2.0,
     KF_OBS_NOISE_STD=0.3,
+    TARGET_COAST_TIME=1.5,  # s an unseen target is assumed to keep moving, then to stand still
     USE_LEAD_PURSUIT=True,
     LEAD_GAIN_MIN=0.4,
     LEAD_GAIN_MAX=1.0,
@@ -222,7 +227,7 @@ def validate(scenario, settings, cfg):
     for key in ("K_IN_THRESHOLD", "K_OUT_THRESHOLD", "MAX_FAIL_BEFORE_STOP"):
         if isinstance(cfg[key], bool) or not isinstance(cfg[key], int) or cfg[key] < 1:
             raise ValueError(f"{key} must be a positive integer")
-    for key in ("PATH_DEVIATION_THRESHOLD", "KF_PROCESS_NOISE_STD", "KF_OBS_NOISE_STD",
+    for key in ("PATH_DEVIATION_THRESHOLD", "KF_PROCESS_NOISE_STD", "KF_OBS_NOISE_STD", "TARGET_COAST_TIME",
                 "VELOCITY_TRUSTED_THRESHOLD", "SLOT_LOOKAHEAD_TIME"):
         if not math.isfinite(cfg[key]) or cfg[key] <= 0:
             raise ValueError(f"{key} must be finite and positive")
@@ -244,9 +249,11 @@ def validate(scenario, settings, cfg):
     for key in ("TERMINAL_STOP", "CONTINGENCY", "SPEED_RECOVERY"):
         if not isinstance(cfg[key], bool):
             raise ValueError(f"{key} must be a boolean")
-    for key in ("W_backup", "LIDAR_NOISE"):
+    for key in ("W_backup", "LIDAR_NOISE", "FCU_WN"):
         if not math.isfinite(cfg[key]) or cfg[key] < 0:
             raise ValueError(f"{key} must be finite and nonnegative")
+    if not math.isfinite(cfg["FCU_ZETA"]) or cfg["FCU_ZETA"] <= 0:
+        raise ValueError("FCU_ZETA must be finite and positive")
     if cfg["CORRIDOR_MARGIN"] < cfg["ROBOT_RADIUS"]:
         raise ValueError("CORRIDOR_MARGIN must be at least ROBOT_RADIUS")
     if cfg["CORRIDOR_SEED_MAX"] < cfg["GRID_RESOLUTION"]:
@@ -255,7 +262,7 @@ def validate(scenario, settings, cfg):
         raise ValueError("LOCAL_SEARCH must be jps or dijkstra")
     for enabled, horizon in (("CONTINGENCY", "BACKUP_HORIZON"),
                              ("TERMINAL_STOP", "HORIZON_LENGTH")):
-        if cfg[enabled] and cfg["UMAX"] * (
+        if cfg[enabled] and not cfg["FCU_WN"] and cfg["UMAX"] * (
             cfg[horizon] * cfg["TIMESTEP"] - cfg["ACCEL_TAU"] - cfg["TIMESTEP"]
         ) < cfg["VMAX"]:
             warnings.warn(f"{enabled}: {horizon} may limit speed below VMAX when stopping",

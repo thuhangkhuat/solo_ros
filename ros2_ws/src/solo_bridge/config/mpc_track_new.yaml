@@ -1,0 +1,12 @@
+# MPC tracking with the Solo's velocity loop in the model (mpc_pi.sh start track_new).
+# The MPC control is the velocity setpoint itself; solo_link estimates the present position,
+# velocity and acceleration from the delayed GPS and the commands it sent.
+# mpc_track.yaml (start track) is unchanged by this file.
+base: mpc_track.yaml
+solo_link:
+  tracking_kp: 0.0                  # the plan already corrects the position error
+  predict_measurement_delay: 0.15   # s, GPS position delay (4 bags: 0.12, 5-95%: 0.08-0.16)
+params:
+  FCU_WN: 1.6                       # rad/s, velocity loop of the Solo (6 bags: 1.2-1.6)
+  FCU_ZETA: 0.4
+  TARGET_COAST_TIME: 4.0            # s an unseen robot is assumed to keep moving

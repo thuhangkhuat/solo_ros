@@ -11,6 +11,7 @@ import math
 
 import numpy as np
 
+from .dynamics import velocity_commanded, velocity_loop_model
 from .references import sample_trajectory
 
 # WGS-84
@@ -124,6 +125,10 @@ def velocity_command(points, elapsed, position, settings, cfg, link, hold_altitu
         at = min(at, max(elapsed, last.sec + last.nanosec * 1e-9))
     try:
         _, vxy, _ = sample_trajectory(points, at)
+        if velocity_commanded(cfg):
+            # The control is the setpoint itself: the plan already contains the
+            # velocity loop's lag and overshoot, so command_lead does not apply.
+            _, _, vxy = sample_trajectory(points, elapsed)
         # The position error is taken against the plan *now*: against the plan at
         # `at` it is ~lead * v ahead of a moving Solo, and tracking_kp turned that
         # into extra speed along the motion (positive feedback; with the Solo's
@@ -169,3 +174,44 @@ def predict_state(position, velocity, age, commands, now, command_delay, tau, st
         p = p + v * h
         t += h
     return p, v
+
+
+class VelocityLoopObserver:
+    """Position, velocity and acceleration now, from delayed measurements and the commands sent.
+
+    The velocity loop model (core/dynamics.py, FCU_WN / FCU_ZETA) is run at the measurement's
+    own time, `delay` s behind, and corrected with each measured velocity: differencing 5 Hz
+    velocities gives the acceleration late and noisy, and the model needs it. The corrected
+    state is then carried to `now` with the commands sent since.
+    """
+
+    def __init__(self, wn, zeta, delay=0.0, velocity_gain=0.6, accel_gain=1.0, step=0.02):
+        self.wn, self.zeta, self.delay, self.step = float(wn), float(zeta), float(delay), float(step)
+        self.velocity_gain, self.accel_gain = velocity_gain, accel_gain
+        self.at = self.v = self.a = None
+
+    def _run(self, p, v, a, start, end, commands):
+        times = [c[0] for c in commands]
+        t = start
+        while t < end - 1e-9:
+            h = min(self.step, end - t)
+            i = int(np.searchsorted(times, t, side="right")) - 1
+            # No command on record: assume the loop is settled at this velocity.
+            u = np.asarray(commands[i][1], float)[:2] if i >= 0 else v
+            Ad, Bd = velocity_loop_model(h, self.wn, self.zeta)
+            p, v, a = Ad @ np.array([p, v, a]) + Bd @ u[None]
+            t += h
+        return p, v, a
+
+    def update(self, position, velocity, now, commands):
+        """commands: [(time, world vxy)], ascending, same clock as now. Returns (p, v, a) at now."""
+        p, z = np.asarray(position, float)[:2], np.asarray(velocity, float)[:2]
+        at = now - self.delay
+        if self.at is None or not 0 < at - self.at <= 1.0:
+            self.v, self.a = z.copy(), np.zeros(2)
+        else:
+            _, v, a = self._run(p, self.v, self.a, self.at, at, commands)
+            self.v = v + self.velocity_gain * (z - v)
+            self.a = a + self.accel_gain * (z - v)
+        self.at = at
+        return self._run(p, self.v, self.a, at, now, commands)

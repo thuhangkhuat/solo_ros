@@ -78,7 +78,7 @@ này dán thêm tag.
 Sim, robot 0.3 m/s: 2.5 m giữ tag cả khi rẽ 90°; 2.0 m giữ được khi robot tăng tốc từ từ, rẽ nhẹ.
 ```bash
 # 1. Solo dưới đất, DISARM, mũi = "tiến"; camera + apriltag_ros đang chạy
-bash scripts/mpc_pi.sh start track    # hoặc: start track2m (2.0 m)
+bash scripts/mpc_pi.sh start track    # hoặc: start track2m (2.0 m), start track_new (3.9 m, MPC mới, sân trống)
 # 2. cất cánh bằng tay lên ~2.5 m (track2m ~2.0 m; không giới hạn độ cao, MPC giữ độ cao lúc bấm m;
 #    xem tag trong RViz / teleop "TAG h=" = độ cao thật camera đo tới tag), giữ phía trên robot đứng yên,
 #    teleop hiện "TAG fwd=.. right=.." -> G -> m. Drone canh tag vào giữa ảnh, SAU ĐÓ mới cho robot chạy.

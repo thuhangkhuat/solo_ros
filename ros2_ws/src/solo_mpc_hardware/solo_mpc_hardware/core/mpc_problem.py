@@ -21,7 +21,8 @@ set are the same as before (up to constant offsets from padded rows).
 The UAV flies at a fixed altitude, so the MPC is planar. Dynamics: dynamics.py
 (exact discretisation, drag D_FRAC, first-order acceleration lag ACCEL_TAU).
     state   X[k] = [px, py, vx, vy, ax, ay]   (a = actual acceleration)
-    control U[k] = [ux, uy]                   (commanded acceleration)
+    control U[k] = [ux, uy]                   (commanded acceleration; with
+                                               FCU_WN > 0 the velocity setpoint)
 
 Cost scaling (COST_LENGTH_SCALE = L, COST_ACCEL_SCALE = U):
     distances are divided by L and controls by U before they enter the cost,
@@ -48,14 +49,17 @@ def speed_recovery_limits(x0, cfg, steps):
     This does not clip telemetry or relax corridor/control/terminal constraints.
     """
     state = np.asarray(x0, float).reshape(6).copy()
-    A, B = dynamics.model(cfg['TIMESTEP'], cfg['D_FRAC'], cfg['ACCEL_TAU'], 2)
+    A, B = dynamics.planar_model(cfg)
+    velocity_commanded = dynamics.velocity_commanded(cfg)
     direction = (A @ state)[2:4]
-    control = -cfg['UMAX'] * direction / max(np.linalg.norm(direction), 1e-12)
+    control = -dynamics.control_limit(cfg) * direction / max(np.linalg.norm(direction), 1e-12)
     limits = np.full(steps, float(cfg['VMAX']))
     for k in range(steps):
         state = A @ state + B @ control
         speed = np.linalg.norm(state[2:4])
         if speed <= cfg['VMAX']:
+            if velocity_commanded:
+                continue                # the velocity loop overshoots: it may pass VMAX later
             break
         limits[k] = speed + 1e-6
     return limits
@@ -112,7 +116,15 @@ class MPCProblem:
         p["w_view"] = opti.parameter()                # per-step pull onto the predicted target
 
         # ── dynamics ──
-        Ad, Bd = dynamics.model(dt, cfg["D_FRAC"], cfg["ACCEL_TAU"], 2)
+        Ad, Bd = dynamics.planar_model(cfg)
+        velocity_commanded = dynamics.velocity_commanded(cfg)
+        u_max = dynamics.control_limit(cfg)
+
+        def effort(x_next, u):
+            """What W_u penalises: the acceleration. A steady velocity setpoint is free,
+            or the UAV would lag behind a moving target to save control."""
+            return ca.sumsqr((x_next[4:6] if velocity_commanded else u) / Us)
+
         opti.subject_to(X[0, :] == p["x0"])
         for i in range(H):
             opti.subject_to(X[i + 1, :] == ca.mtimes(X[i, :], Ad.T) + ca.mtimes(U[i, :], Bd.T))
@@ -170,7 +182,7 @@ class MPCProblem:
             for i in range(Hb):
                 opti.subject_to(Xb[i + 1, :] == ca.mtimes(Xb[i, :], Ad.T) + ca.mtimes(Ub[i, :], Bd.T))
                 opti.subject_to(ca.sumsqr(Xb[i + 1, 2:4]) <= (p['speed_limit'][i] if recovery else cfg["VMAX"]) ** 2)
-                opti.subject_to(ca.sumsqr(Ub[i, :]) <= cfg["UMAX"] ** 2)
+                opti.subject_to(ca.sumsqr(Ub[i, :]) <= u_max ** 2)
             for i in range(1, Hb + 1):
                 s_i = 0.5 * a_rec * max(0.0, i * dt - t_hold) ** 2
                 allow = ca.fmax(0, p["corr_relax"] - s_i)
@@ -222,13 +234,13 @@ class MPCProblem:
         # ── bounds ──
         for i in range(H):
             opti.subject_to(ca.sumsqr(X[i + 1, 2:4]) <= (p['speed_limit'][i] if recovery else cfg["VMAX"]) ** 2)
-            opti.subject_to(ca.sumsqr(U[i, :]) <= cfg["UMAX"] ** 2)
+            opti.subject_to(ca.sumsqr(U[i, :]) <= u_max ** 2)
 
         # ── cost ──
         cost = 0
         # control effort
         for i in range(H):
-            cost += cfg["W_u"] * ca.sumsqr(U[i, :] / Us)
+            cost += cfg["W_u"] * effort(X[i + 1, :], U[i, :])
         # tracking: guide to the next waypoint, or keep the standoff distance
         d_ref = ca.sumsqr(X[H, :2] - p["ref"]) / Ls ** 2
         d_goal = ca.sumsqr(X[H, :2] - p["trk_goal"]) / Ls ** 2
@@ -272,7 +284,7 @@ class MPCProblem:
         # backup branch: a small effort cost only (it is a feasibility certificate)
         if Hb:
             for i in range(1, Hb):
-                cost += cfg["W_backup"] * cfg["W_u"] * ca.sumsqr(Ub[i, :] / Us)
+                cost += cfg["W_backup"] * cfg["W_u"] * effort(Xb[i + 1, :], Ub[i, :])
 
         opti.minimize(cost)
         solver = cfg.get("MPC_SOLVER", "ipopt")

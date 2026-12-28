@@ -44,7 +44,8 @@ class TeamController(FleetGuidance):
         self.local_names = self.names if local_names is None else list(local_names)
         if not set(self.local_names) <= set(self.names):
             raise ValueError("Local vehicles must belong to the fleet")
-        self.track = TargetTracker(cfg['KF_PROCESS_NOISE_STD'], cfg['KF_OBS_NOISE_STD'])
+        self.track = TargetTracker(cfg['KF_PROCESS_NOISE_STD'], cfg['KF_OBS_NOISE_STD'],
+                                   cfg['TARGET_COAST_TIME'])
         self.guidance = {}
         self.plan_failures = dict.fromkeys(names, 0)
         self.solver_inputs = {}
