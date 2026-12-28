@@ -27,6 +27,7 @@ setup(
             'c270_camera = solo_bridge.c270_camera:main',
             'mpc_setpoint = solo_bridge.mpc_setpoint:main',   # needs solo_mpc_hardware (Pi container)
             'target_observer = solo_bridge.target_observer:main',  # needs solo_mpc_hardware (Pi container)
+            'free_scan = solo_bridge.free_scan:main',   # empty LaserScan when the LD19 is out (no avoidance)
         ],
     },
 )

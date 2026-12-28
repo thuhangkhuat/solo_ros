@@ -13,6 +13,10 @@ base: ../../solo_mpc_hardware/config/solo.yaml
 flight_altitude: 2.5
 solo_link:
   enable_altitude_range: [0.5, 6.0]
+  # Sample the MPC plan 0.3 s ahead (as mpc_setpoint.yaml): the FCU velocity loop and the
+  # GPS lag ~0.3 s. Without it the command only echoed the measured velocity (|cmd - v|
+  # ~0.05 m/s) and the 2026-12-24 flights overshot the tag and swung 3-5 m away.
+  command_lead: 0.3
 
 target_observer:
   bundle:                 # tags on the robot: [id, x, y] m from the robot centre (x right, y down,
@@ -21,7 +25,11 @@ target_observer:
   tag_frame: [left, down] # apriltag_ros tag frame x, y vs the print (checked on the Pi: spread 1-3 cm)
 
 params:
-  VMAX: 0.7               # robot is slow (<= 0.3 m/s); room to catch up
+  # Gentler than the 0.7 / 1.0 defaults: the Solo overshoots its velocity command by ~40%
+  # (2026-12-24 bag: commands capped at 0.80, measured up to 1.17 m/s) after ~0.5 s lag,
+  # so at 0.7 m/s the UAV ran past the tag and swung 2-3 m. Robot <= 0.3 m/s.
+  # UMAX stays 1.0: 0.5 made 24% of the solves hit the CPU limit (2026-12-24 17:36 flight).
+  VMAX: 0.45
   W_tra: 5.0              # terminal pull onto the target
   W_view: 10.0            # per-step pull onto the predicted target: centres the tag in the
                           # image and feeds the robot velocity forward (0: tag lost at 0.3 m/s)

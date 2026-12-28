@@ -3,6 +3,7 @@
 # or + target_observer (track: follow the AprilTag robot at 2.5 m; track2m: at 2.0 m).
 #
 #   bash scripts/mpc_pi.sh start [setpoint|track|track2m]   # Solo ON THE GROUND, disarmed, nose = "forward"
+#   bash scripts/mpc_pi.sh start track nolidar   # LD19 out: empty scans, NO obstacle avoidance (clear field)
 #   bash scripts/mpc_pi.sh status    # origin latched? MPC reason, goal distance / tag seen
 #   bash scripts/mpc_pi.sh log       # follow the launch log (Ctrl+C to leave; MPC keeps running)
 #   bash scripts/mpc_pi.sh stop
@@ -29,6 +30,11 @@ case "${1:-}" in
                 args="settings:=$cfg/mpc_track_2m.yaml scenario:=$cfg/mpc_field_track_2m.yaml" ;;
       *) echo "unknown test '$test' (setpoint|track|track2m)"; exit 1 ;;
     esac
+    if [ "${3:-}" = "nolidar" ]; then
+      [ "$test" = "setpoint" ] && { echo "nolidar: only for track / track2m"; exit 1; }
+      args="$args no_lidar:=true"
+      echo "!! nolidar: the LD19 is ignored, MPC avoids NOTHING - clear field only"
+    fi
     armed=$(ssh "$pi" "docker exec solo bash -c '$ros_env && timeout 8 ros2 topic echo --no-daemon --once /\${SOLO_NAME:-solo3}/armed --field data 2>/dev/null | head -1'" || true)
     if [ "$armed" = "True" ]; then
       echo "!! the Solo is armed: the world origin must latch on the ground. Land and disarm first."; exit 1

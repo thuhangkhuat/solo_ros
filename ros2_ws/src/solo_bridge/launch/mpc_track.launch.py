@@ -28,10 +28,17 @@ def nodes(context):
     arguments = ['--fleet', get('fleet'), '--scenario', get('scenario'),
                  '--settings', get('settings'), '--run-dir', run_dir]
     parameters = [{'use_sim_time': False}]
-    return [
+    scan_topic = get('scan_topic')
+    extra = []
+    if get('no_lidar').lower() in ('true', '1'):
+        # LD19 out: empty scans (open field) so MPC runs; it avoids NOTHING (clear field only)
+        ns = '/' + scan_topic.strip('/').rsplit('/', 1)[0]
+        scan_topic = f'{ns}/scan_free'
+        extra = [Node(package='solo_bridge', executable='free_scan', namespace=ns, output='screen')]
+    return extra + [
         Node(package='solo_mpc_hardware', executable='controller', arguments=arguments,
              parameters=parameters, output='screen',
-             remappings=[('/uav1/scan', get('scan_topic'))]),
+             remappings=[('/uav1/scan', scan_topic)]),
         Node(package='solo_mpc_hardware', executable='solo_link', arguments=arguments,
              parameters=parameters, output='screen'),
         Node(package='solo_bridge', executable='target_observer', arguments=arguments,
@@ -48,6 +55,8 @@ def generate_launch_description():
         DeclareLaunchArgument('fleet', default_value=str(mpc / 'solo.yaml')),
         DeclareLaunchArgument('scenario', default_value=str(here / 'mpc_field_track.yaml')),
         DeclareLaunchArgument('scan_topic', default_value=['/', EnvironmentVariable('SOLO_NAME', default_value='solo3'), '/scan']),
+        DeclareLaunchArgument('no_lidar', default_value='false',
+                              description='true: free_scan instead of the LD19 (no obstacle avoidance)'),
         DeclareLaunchArgument('run_dir', default_value='',
                               description='default: /ros2_ws/runs/mpc/<date_time>'),
         OpaqueFunction(function=nodes),

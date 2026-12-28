@@ -7,8 +7,10 @@ description: real Solo outdoors, AprilTag robot tracking, takeoff at the centre 
 world_name: field
 xlim: [0, 50]
 ylim: [0, 50]
-viewing_radius: 0.45    # m at 2.5 m: TRACK while the target is within this box around the vehicle
-                        # (tuned in sim: 3 m 0.6, 2.5 m 0.45, 2 m 0.3)
+viewing_radius: 0.65    # m at 2.5 m: TRACK while the target is within this box around the vehicle
+                        # (sim tuning gave 0.45; raised to 0.65, ~the C270 footprint +-0.75 m at 2.8 m:
+                        # in the 2026-12-24 flights the tag was in frame at 0.45-0.75 m but the
+                        # drone stayed in SEARCH. Also scales slot spacing (1.75 L) and the CBF box (0.55 L))
 tar_max_speed: 0.3      # bound on the robot's speed (real robot: <= 0.3 m/s)
 
 starts:                 # [x, y, z]: z must equal flight_altitude
