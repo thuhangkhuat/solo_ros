@@ -123,7 +123,12 @@ def velocity_command(points, elapsed, position, settings, cfg, link, hold_altitu
         last = points[-1].time_from_start
         at = min(at, max(elapsed, last.sec + last.nanosec * 1e-9))
     try:
-        xy, vxy, _ = sample_trajectory(points, at)
+        _, vxy, _ = sample_trajectory(points, at)
+        # The position error is taken against the plan *now*: against the plan at
+        # `at` it is ~lead * v ahead of a moving Solo, and tracking_kp turned that
+        # into extra speed along the motion (positive feedback; with the Solo's
+        # ~30% overshoot the sim kept 0.6 m/s away from a lost target for 6 s).
+        xy, _, _ = sample_trajectory(points, elapsed)
     except ValueError:
         return hover, "invalid_command"
     xmin, ymin, xmax, ymax = cfg["WORLD_BOUNDS"]
@@ -139,3 +144,28 @@ def velocity_command(points, elapsed, position, settings, cfg, link, hold_altitu
     if speed > limit:
         velocity *= limit / speed
     return np.array([*velocity, hover[2]]), "tracking"
+
+
+def predict_state(position, velocity, age, commands, now, command_delay, tau, step=0.02):
+    """Carry a delayed measurement forward to `now` with the velocity commands sent since.
+
+    position, velocity: world xy measured `age` s ago (GPS/EKF latency). commands:
+    [(time, world vxy)] in ascending time on the same clock as `now`. The FCU is
+    modelled as following each command `command_delay` s after it was sent, with a
+    first-order lag `tau`; before the first recorded command the velocity is held.
+    Returns the predicted (xy, vxy). age <= 0 or tau <= 0 returns the input unchanged.
+    """
+    p = np.asarray(position, float)[:2].copy()
+    v = np.asarray(velocity, float)[:2].copy()
+    if age <= 0 or tau <= 0:
+        return p, v
+    times = [c[0] for c in commands]
+    t = now - age
+    while t < now - 1e-9:
+        h = min(step, now - t)
+        i = int(np.searchsorted(times, t - command_delay, side="right")) - 1
+        if i >= 0:
+            v = v + (np.asarray(commands[i][1], float)[:2] - v) * min(h / tau, 1.0)
+        p = p + v * h
+        t += h
+    return p, v

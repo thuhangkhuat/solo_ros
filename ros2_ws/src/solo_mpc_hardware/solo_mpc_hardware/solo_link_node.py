@@ -27,7 +27,8 @@ from std_srvs.srv import SetBool, Trigger
 from tf2_ros import TransformBroadcaster
 from trajectory_msgs.msg import JointTrajectory
 
-from .core.solo_link import LocalFrame, OriginLatch, takeoff_field_yaw, velocity_command, yaw_quaternion
+from .core.solo_link import (LocalFrame, OriginLatch, predict_state, takeoff_field_yaw, velocity_command,
+                              yaw_quaternion)
 from .ros_utils import pose_message, qos_profile_sensor_data, run_node, seconds
 
 LINK_DEFAULTS = dict(
@@ -44,6 +45,13 @@ LINK_DEFAULTS = dict(
     # [min, max] m: enable anywhere in this band and hold the altitude it was enabled at,
     # instead of flight_altitude +- tolerance (no altitude jump at hand-over). None: off.
     enable_altitude_range=None,
+    # Latency compensation (0 = off). While the MPC has control, the pose/velocity handed
+    # to the controller (and used for the command correction) are the measured ones carried
+    # forward to now with the commands sent since: the GPS/EKF state is predict_measurement_delay
+    # s old and the FCU follows a command predict_command_delay s later with lag predict_tau.
+    predict_measurement_delay=0.0,
+    predict_command_delay=0.0,
+    predict_tau=0.3,
 )
 
 
@@ -65,6 +73,8 @@ class SoloLink(Node):
         self.link_ok = (False, -math.inf)
         self.last_fix = -math.inf
         self.position = None                    # (world xyz, stamp, monotonic time)
+        self.velocity = None                    # (world xy, monotonic time) as measured
+        self.commands = []                      # [(monotonic time, world vxy)] sent while enabled
         self.trajectory = None
         self.enabled = False
         self.hold_altitude = None               # m, set at enable when enable_altitude_range is used
@@ -137,6 +147,16 @@ class SoloLink(Node):
         position = np.array([*xy, self.rel_alt[0]])
         yaw = self.frame.yaw(self.heading[0])
         stamp = msg.header.stamp
+        delay = self.link["predict_measurement_delay"]
+        if delay > 0 and self.enabled and self.velocity is not None:
+            # Hand the controller where the Solo is now, not where the GPS saw it.
+            mono = time.monotonic()
+            # pose and velocity come from the same relay P line: both are `delay` s old
+            xy, vxy = predict_state(position, self.velocity[0], delay, self.commands, mono,
+                                    self.link["predict_command_delay"], self.link["predict_tau"])
+            position = np.array([*xy, position[2]])
+            stamp = self.get_clock().now().to_msg()
+            self.publish_velocity(vxy, self.velocity[2], stamp)
         self.position = (position, seconds(stamp), time.monotonic())
         self.pose_pub.publish(pose_message(position, stamp, yaw_quaternion(yaw)))
         t = TransformStamped()
@@ -151,9 +171,15 @@ class SoloLink(Node):
             return
         v = msg.twist.linear
         xy = self.frame.vector_to_world([v.x, v.y])
+        self.velocity = (xy, time.monotonic(), float(v.z))
+        if self.link["predict_measurement_delay"] > 0 and self.enabled:
+            return                              # on_fix publishes the predicted velocity
+        self.publish_velocity(xy, v.z, msg.header.stamp)
+
+    def publish_velocity(self, xy, vz, stamp):
         out = TwistStamped()
-        out.header.stamp, out.header.frame_id = msg.header.stamp, "world"
-        out.twist.linear.x, out.twist.linear.y, out.twist.linear.z = float(xy[0]), float(xy[1]), float(v.z)
+        out.header.stamp, out.header.frame_id = stamp, "world"
+        out.twist.linear.x, out.twist.linear.y, out.twist.linear.z = float(xy[0]), float(xy[1]), float(vz)
         self.velocity_pub.publish(out)
 
     def publish_state(self):
@@ -196,6 +222,7 @@ class SoloLink(Node):
             self.cmd_pub.publish(Twist())         # stop now; the bridge hovers on silence anyway
         self.enabled = bool(req.data)
         self.trajectory = None
+        self.commands = []
         band = self.link["enable_altitude_range"]
         self.hold_altitude = (float(self.position[0][2])
                               if self.enabled and band is not None else None)
@@ -235,6 +262,10 @@ class SoloLink(Node):
                 velocity, reason = velocity_command(None if traj is None else traj.points, elapsed,
                                                     position, self.args.settings_data, self.args.cfg, self.link,
                                                     self.hold_altitude)
+                mono = time.monotonic()
+                self.commands.append((mono, np.asarray(velocity[:2], float)))
+                while self.commands and self.commands[0][0] < mono - 3.0:
+                    self.commands.pop(0)
                 cmd = Twist()
                 cmd.linear.x, cmd.linear.y = map(float, self.frame.vector_to_enu(velocity[:2]))
                 cmd.linear.z = float(velocity[2])
