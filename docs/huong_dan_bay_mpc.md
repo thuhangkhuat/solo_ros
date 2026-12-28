@@ -6,6 +6,8 @@ Hai bài test, làm theo thứ tự:
    GPS → MPC → lệnh vận tốc trước khi có robot.
 2. **Tracking**: MPC bám theo AprilTag (id 1, 17.2 cm) dán trên robot.
 
+Thêm (không cần MPC, ~3 phút bay): **mục 6**, đo Solo bám lệnh vận tốc thế nào, để mô phỏng đúng.
+
 Cần 2 người: **pilot** cầm tay khiển (cất cánh, hạ cánh, lấy lại quyền) và **người chạy laptop**
 (teleop + script). MPC chỉ điều khiển khi đang bay; cất cánh và hạ cánh luôn do pilot.
 
@@ -14,7 +16,7 @@ Cần 2 người: **pilot** cầm tay khiển (cất cánh, hạ cánh, lấy l�
 ## 0. Chuẩn bị (cả hai test)
 
 **Ở nhà, trước khi ra sân**
-- Nếu có sửa code, deploy rồi kiểm tra: `bash scripts/deploy_pi.sh pi@10.42.0.1`
+- Nếu có sửa code, deploy rồi kiểm tra: `bash scripts/deploy_pi.sh pi@$(bash scripts/pi_ip.sh)`
   (Pi không có internet; deploy chỉ chép code và build lại, không cài gì thêm).
 - Sạc pin Solo, pin Pi, tay khiển, laptop.
 - Test tracking: tag id 1 (17.2 cm) dán **phẳng, mặt in lên** trên robot, tâm tag ở
@@ -22,7 +24,13 @@ Cần 2 người: **pilot** cầm tay khiển (cất cánh, hạ cánh, lấy l�
 
 **Ở sân**
 - Chỗ trống, không vật cản trong ~5 m quanh điểm cất cánh và trên đường bay.
-- Bật Solo + tay khiển + Pi. Laptop nối Wi-Fi của Pi (Pi = `10.42.0.1`).
+- Bật **router SOLO_SWARM_5G** trước, rồi Solo + tay khiển + Pi. Pi tự vào router với IP tĩnh
+  **192.168.2.103** (solo1 = .101, solo2 = .102). Laptop: Wi-Fi trong máy (`wlo1`) vào
+  SOLO_SWARM_5G (IP tĩnh 192.168.2.100, không lấy internet qua router), Wi-Fi USB vào mạng có
+  internet. Các script tự tìm Pi (`scripts/pi_ip.sh`: router trước, không thấy thì hotspot).
+- Không có router (hoặc Pi khởi động khi router chưa bật): Pi tự phát hotspot `3dr_3`, Pi =
+  `10.42.0.1`; nối Wi-Fi USB của laptop vào đó. Bật router sau khi Pi đã phát hotspot thì Pi
+  **không tự chuyển** sang router: khởi động lại Pi.
 - Container trên Pi tự chạy sensors (LiDAR + camera + apriltag) và bridge khi Pi khởi động.
 
 **Mở teleop trên laptop** (một terminal riêng, để mở suốt buổi):
@@ -112,6 +120,16 @@ Robot: **tối đa 0.3 m/s**, khởi động êm (tăng tốc từ từ), tránh
    bash scripts/bag_pi.sh start
    ```
 3. Giữ Solo đứng yên tới khi hiện `world origin latched` và `ready: ...`.
+4. **Kiểm tra lidar trước khi cất cánh.** Mặc định MPC **cần scan lidar**: không có scan mới
+   (< 0.5 s) thì MPC không tính, bấm `m` drone chỉ hover tại chỗ (buổi 23/12 mất cả buổi vì lỗi
+   này). Còn dưới đất, nhìn dòng `obs=` của teleop (`bash scripts/teleop_laptop.sh`):
+   - `obs=clear` hoặc `obs=2.3m ...` → lidar ổn.
+   - `obs=NO-LIDAR` → **không có scan lidar**. Thường do giắc lidar lỏng hoặc vừa cắm lại:
+     sửa giắc, rồi `ssh pi@$(bash scripts/pi_ip.sh) 'cd ~/solo_ros && docker compose restart solo'`, chờ ~30 s
+     tới khi teleop hiện `obs=clear`, rồi `mpc_pi.sh stop` và start lại từ bước 2.
+   - Lidar không sửa được tại sân mà vẫn muốn test bám tag: `mpc_pi.sh stop`, rồi
+     `bash scripts/mpc_pi.sh start track nolidar` (hoặc `track2m nolidar`). MPC dùng scan
+     trống (coi xung quanh không có gì): **không tránh vật cản**, chỉ bay ở sân trống.
 
 ### 2.2 Bay
 1. Pilot cất cánh lên độ cao bay (~2.5 m, hoặc ~2.0 m với `track2m`).
@@ -200,6 +218,7 @@ MPC tự cho Solo **hover** (teleop vẫn `MPC ON` nhưng lý do khác `tracking
 | `m` bị từ chối | Đọc thông báo: chưa GUIDED/armed, độ cao ngoài khoảng, chưa có origin. |
 | `link=LOST` trong teleop | Laptop mất Wi-Fi Pi, hoặc bridge không chạy. Kiểm tra Wi-Fi; trên Pi: `runs/autostart/bridge.log`. |
 | `obs=NO-LIDAR` / `tag=-` | sensors không chạy: xem `runs/autostart/sensors.log` trên Pi. |
+| `obs=NO-LIDAR` dù sensors đang chạy; bấm `m` drone chỉ hover | Lidar không gửi dữ liệu (`sensors.log`: `ldlidar communication is abnormal` / `get ldlidar data is time out`). Giắc lỏng, hoặc USB lidar vừa rút/cắm lại (Pi đổi `ttyUSB0` → `ttyUSB1`, container vẫn đọc cổng cũ). Sửa giắc → `docker compose restart solo` trên Pi (Solo dưới đất) → start MPC lại. Không sửa được: `start track nolidar` (mục 2.1). |
 | `TAG - (tag not in view)` khi đang ở trên robot | Tag bị lóa/che, hoặc quá thấp/quá cao. Nhìn ảnh: `bash scripts/view_laptop.sh` (RViz). Nền trắng của tag cháy → giảm phơi sáng (`camera_exposure.sh 20`); ảnh tối → tăng. |
 | Đổi sang test khác | `mpc_pi.sh stop` → hạ cánh, disarm → `mpc_pi.sh start <test>` (origin lấy lại). |
 
@@ -211,3 +230,50 @@ MPC tự cho Solo **hover** (teleop vẫn `MPC ON` nhưng lý do khác `tracking
   nhớ Pi (~0.6 GB/giờ).
 - Chép log MPC: `~/solo_ros/runs/mpc/` trên Pi (mpc.jsonl, solo_link.jsonl, target_observer.jsonl).
 - Ghi lại: gió, giờ, độ cao, tốc độ robot, lần nào phải lấy lại quyền và vì sao.
+
+---
+
+## 6. Test teleop: đo đáp ứng vận tốc của Solo (không MPC)
+
+**Mục đích.** Bag 24/12 cho thấy Solo bay nhanh hơn lệnh 20-30% (lệnh 0.80 m/s → đo 1.0-1.3 m/s;
+vận tốc đo đã kiểm tra lại bằng GPS, là thật). Chưa biết đó là:
+- **vọt lố tạm thời** (ArduCopter đuổi kịp điểm đích sau khi tăng tốc, rồi về đúng lệnh), hay
+- **thật sự nhanh hơn lệnh** khi đã ổn định (gain > 1).
+
+Hai trường hợp cần chỉnh khác nhau, và bag MPC không trả lời được vì lệnh MPC không bao giờ
+giữ đều quá 2 s. Bài này giữ **lệnh không đổi 6 s** để thấy vận tốc ổn định ở đâu.
+
+**Chuẩn bị**
+- Sân thoáng, mỗi chiều cần ~4 m. Ghi lại gió (lặng / nhẹ / mạnh).
+- Không cần chạy MPC; nếu đang chạy thì **không bấm `m`**.
+- Ghi bag trước khi cất cánh: `bash scripts/bag_pi.sh start teleop_step`
+- Teleop trên laptop: `bash scripts/teleop_laptop.sh`. Mỗi lần bấm `w/s/a/d` cộng **0.25 m/s**,
+  lệnh giữ nguyên tới khi bấm phím khác; SPACE = dừng (0).
+
+**Bay** (pilot cất cánh lên ~2.5 m, chuyển GUIDED bằng `G`, pilot luôn sẵn sàng nút Fly)
+
+Mỗi bước: bấm phím → **giữ tay 6 s, không bấm gì** → SPACE → **hover 4 s** → bước tiếp.
+Bay đi rồi bay về cùng trục, để gió triệt tiêu và Solo quay về chỗ cũ.
+
+| # | Phím | Lệnh | Giữ |
+|---|---|---|---|
+| 1 | `w` `w` | 0.5 m/s tiến | 6 s → SPACE, hover 4 s |
+| 2 | `s` `s` | 0.5 m/s lùi | 6 s → SPACE, hover 4 s |
+| 3 | `d` `d` | 0.5 m/s phải | 6 s → SPACE, hover 4 s |
+| 4 | `a` `a` | 0.5 m/s trái | 6 s → SPACE, hover 4 s |
+| 5 | `w` | 0.25 m/s tiến | 6 s → SPACE, hover 4 s |
+| 6 | `s` | 0.25 m/s lùi | 6 s → SPACE, hover 4 s |
+| 7 | `w` `w` `w` (chỉ khi sân đủ rộng, ~5 m) | 0.75 m/s tiến | 5 s → SPACE, hover 4 s |
+| 8 | `s` `s` `s` | 0.75 m/s lùi | 5 s → SPACE, hover 4 s |
+
+Bấm 2-3 phím liên tiếp nhanh (dưới nửa giây) là được. Nếu lỡ bấm sai: SPACE, hover 4 s, làm lại
+bước đó. Pilot lấy lại quyền bất cứ lúc nào nếu Solo trôi về phía người/vật.
+
+**Kết thúc:** hạ cánh → `bash scripts/bag_pi.sh stop` → báo tên bag để phân tích.
+
+**Đọc kết quả** (phân tích từ bag `/solo3/cmd_vel`, `/solo3/velocity`, `/solo3/global_position`):
+- Vận tốc vọt lên rồi **về lại ~0.5 m/s** trong 6 s → vọt lố tạm thời: giữ cách xử lý hiện tại
+  (VMAX thấp, lệnh mượt), không chia lệnh.
+- Vận tốc **giữ ~0.6-0.65 m/s** suốt → gain thật ~1.25: solo_link sẽ chia lệnh cho hệ số đó.
+- Từ các bước SPACE (lệnh → 0) và bước tăng: đo lại thời gian trễ, wn và ζ cho mô phỏng.
+
