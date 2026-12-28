@@ -1,14 +1,14 @@
 # ROS 2 environment for a laptop on the Pi's Wi-Fi. SOURCE it, do not run it:
-#   source scripts/laptop_ros.sh              # Pi at 10.42.0.1 (NetworkManager hotspot default)
+#   source scripts/laptop_ros.sh              # Pi from scripts/pi_ip.sh (router 192.168.2.10N, else hotspot 10.42.0.1)
 #   source scripts/laptop_ros.sh 100.122.236.5   # or the Pi's Tailscale IP
 #
 # Writes a Fast DDS profile with unicast peers (this laptop + the Pi) next to the normal
 # multicast discovery, so topics show up even on a laptop with several networks
 # (campus Wi-Fi, Tailscale, the Pi hotspot).
 
-_pi_ip="${1:-10.42.0.1}"
-_my_ip="$(ip -4 route get "$_pi_ip" 2>/dev/null | grep -oP 'src \K[\d.]+')"
 _dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+_pi_ip="${1:-$(bash "$_dir/scripts/pi_ip.sh")}"
+_my_ip="$(ip -4 route get "$_pi_ip" 2>/dev/null | grep -oP 'src \K[\d.]+')"
 
 if [ -z "$_my_ip" ]; then
   echo "laptop_ros.sh: no route to $_pi_ip - connected to the Pi Wi-Fi?"

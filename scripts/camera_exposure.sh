@@ -10,7 +10,7 @@ set -eo pipefail
 exposure="${1:?usage: camera_exposure.sh <exposure: 0 auto | N x 0.1 ms> [gain] [pi_ip]}"
 gain="${2:--1}"
 dir="$(cd "$(dirname "$0")/.." && pwd)"
-source "$dir/scripts/laptop_ros.sh" "${3:-10.42.0.1}" > /dev/null
+source "$dir/scripts/laptop_ros.sh" "${3:-$(bash "$dir/scripts/pi_ip.sh")}" > /dev/null
 [ -n "${FASTRTPS_DEFAULT_PROFILES_FILE:-}" ] || exit 1
 node="/${SOLO_NAME:-solo3}/camera/c270_camera"
 ros2 param set --no-daemon "$node" exposure "$exposure"

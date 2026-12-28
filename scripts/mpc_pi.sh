@@ -8,12 +8,12 @@
 #   bash scripts/mpc_pi.sh log       # follow the launch log (Ctrl+C to leave; MPC keeps running)
 #   bash scripts/mpc_pi.sh stop
 #
-# Env: PI=pi@10.42.0.1
+# Env: PI=pi@<ip> (default: scripts/pi_ip.sh, router 192.168.2.10N or hotspot 10.42.0.1)
 # Logs: Pi ~/solo_ros/runs/mpc/<date_time>/ (mpc.jsonl, solo_link.jsonl) + <date_time>.log
 # The first start compiles the planner (numba, cached afterwards): wait for "initialized".
 set -euo pipefail
 
-pi="${PI:-pi@10.42.0.1}"
+pi="${PI:-pi@$(bash "$(dirname "$0")/pi_ip.sh")}"
 ros_env='source /opt/ros/humble/setup.bash && source /ros2_ws/install/setup.bash'
 running() { ssh "$pi" "docker exec solo pgrep -f 'mpc_(setpoint|track).launch.py'" >/dev/null 2>&1; }
 

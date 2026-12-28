@@ -9,7 +9,7 @@
 # and ids (banner: TAG ids=... / TAG -) into /<SOLO_NAME>/camera/image_laptop for RViz.
 set -eo pipefail
 dir="$(cd "$(dirname "$0")/.." && pwd)"
-source "$dir/scripts/laptop_ros.sh" "${1:-10.42.0.1}"
+source "$dir/scripts/laptop_ros.sh" "${1:-$(bash "$dir/scripts/pi_ip.sh")}"
 [ -n "${FASTRTPS_DEFAULT_PROFILES_FILE:-}" ] || exit 1
 v="${SOLO_NAME:-solo3}"
 

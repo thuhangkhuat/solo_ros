@@ -9,7 +9,7 @@
 #   bash scripts/bag_pi.sh list
 #   bash scripts/bag_pi.sh rm <name>      # delete a bag on the Pi (files are root-owned)
 #
-# Env: PI=pi@10.42.0.1  PI_DIR=solo_ros  SOLO_NAME=solo3  BAG_RAW=1 (also record image_raw)
+# Env: PI=pi@<ip> (default: scripts/pi_ip.sh)  PI_DIR=solo_ros  SOLO_NAME=solo3  BAG_RAW=1 (also record image_raw)
 # Bags land in ~/solo_ros/runs/bags/ on the Pi (= /ros2_ws/runs/bags in the container).
 #
 # Size (measured 2026-12-03, indoors): ~2.2 MB per 14 s = ~0.6 GB/hour, mostly the JPEG frames.
@@ -19,7 +19,7 @@
 # Read in Python:        rosbag2_py.SequentialReader (use /usr/bin/python3, not anaconda)
 set -euo pipefail
 
-pi="${PI:-pi@10.42.0.1}"
+pi="${PI:-pi@$(bash "$(dirname "$0")/pi_ip.sh")}"
 pi_dir="${PI_DIR:-solo_ros}"
 v="${SOLO_NAME:-solo3}"
 here="$(cd "$(dirname "$0")/.." && pwd)"

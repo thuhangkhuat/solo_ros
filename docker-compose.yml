@@ -22,6 +22,9 @@ services:
     network_mode: host        # DDS reachable from other machines (laptop/GCS)
     ipc: host
     restart: unless-stopped   # back up after a reboot or crash; `docker compose stop` keeps it down
+    ulimits:
+      core: 0                 # no core dumps: ROS nodes that abort on shutdown left ~70 MB each
+                              # in /ros2_ws (40 files, 2.3 GB on the SD card by 2026-12-24)
     # Share the host /dev instead of fixed `devices:` entries, so the container still starts
     # when the LiDAR is unplugged and sees it again after a replug. The cgroup rules allow
     # only serial and camera devices: 188 = ttyUSB (LD19 adapter), 204 = ttyAMA (Solo link),

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Keyboard teleop on the laptop; the Pi runs solo_bridge (topics + services).
 # Usage: bash scripts/teleop_laptop.sh [pi_ip] [--ros-args -p max_xy:=0.5 ...]
-#        SOLO_NAME=solo1 bash scripts/teleop_laptop.sh 10.42.0.1     (another Solo; default solo3)
+#        SOLO_NAME=solo1 bash scripts/teleop_laptop.sh     (another Solo; default solo3)
 #
 # First time (or after changing solo_interfaces / solo_bridge), build on the laptop:
 #   bash scripts/teleop_laptop.sh --build
@@ -16,7 +16,7 @@ PATH="$(echo "$PATH" | tr ':' '\n' | grep -v anaconda | paste -sd:)"
 unset CONDA_PREFIX CONDA_DEFAULT_ENV PYTHONPATH
 export PATH
 
-pi_ip=10.42.0.1
+pi_ip="$(bash "$dir/scripts/pi_ip.sh")"   # router 192.168.2.10N, else hotspot 10.42.0.1
 if [[ "${1:-}" =~ ^[0-9.]+$ ]]; then pi_ip="$1"; shift; fi
 
 export SOLO_NAME="${SOLO_NAME:-solo3}"
