@@ -71,15 +71,15 @@ TF `camera_optical -> tag36h11:<id>`) sang world theo pose của Solo tại th�
 `/uav1/target/observation`. Điểm phát ra là vị trí drone cần đứng để camera nhìn thẳng xuống tag
 (`target_observer.aim: camera`, trừ độ lệch gắn camera ~10 cm về phía mũi). Config: `mpc_track.yaml` +
 `mpc_field_track.yaml` (2.5 m, viewing_radius 0.45, `W_view` 10: drone bám theo quỹ đạo dự đoán của
-tag nên không tụt lại khi robot bắt đầu chạy); 2.0 m: `mpc_track_2m.yaml` + `mpc_field_track_2m.yaml`.
+tag nên không tụt lại khi robot bắt đầu chạy).
 Robot mang 1 tag id 1 cạnh 17.2 cm, tâm tag trùng tâm robot. `target_observer.bundle` vẫn nhận nhiều
 tag (offset đo trên giấy, `tag_frame: [left, down]` = trục x/y của apriltag_ros so với chữ in) nếu sau
 này dán thêm tag.
-Sim, robot 0.3 m/s: 2.5 m giữ tag cả khi rẽ 90°; 2.0 m giữ được khi robot tăng tốc từ từ, rẽ nhẹ.
+Bay thật 29/12 ở ~3.3 m, robot ≤ 0.25 m/s: lệch trung bình 0.12 m, thấy tag 98-100%.
 ```bash
 # 1. Solo dưới đất, DISARM, mũi = "tiến"; camera + apriltag_ros đang chạy
-bash scripts/mpc_pi.sh start track    # hoặc: start track2m (2.0 m, MPC cũ)
-# 2. cất cánh bằng tay lên ~3.3 m (track2m ~2.0 m; không giới hạn độ cao, MPC giữ độ cao lúc bấm m;
+bash scripts/mpc_pi.sh start track
+# 2. cất cánh bằng tay lên ~3.3 m (không giới hạn độ cao, MPC giữ độ cao lúc bấm m;
 #    xem tag trong RViz / teleop "TAG h=" = độ cao thật camera đo tới tag), giữ phía trên robot đứng yên,
 #    teleop hiện "TAG fwd=.. right=.." -> G -> m. Drone canh tag vào giữa ảnh, SAU ĐÓ mới cho robot chạy.
 #    Mất tag > 8 s: solo_link hover (target_unavailable); phím / SPACE lấy lại quyền như test setpoint

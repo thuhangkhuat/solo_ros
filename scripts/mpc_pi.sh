@@ -1,9 +1,9 @@
 #!/bin/bash
 # Start / stop an MPC test on the Pi, from the laptop: controller + solo_link + setpoint (default)
 # or + target_observer (track: follow the AprilTag robot at ~3.3 m, MPC with the
-# Solo's velocity loop in its model; track2m: at 2.0 m, previous MPC).
+# Solo's velocity loop in its model).
 #
-#   bash scripts/mpc_pi.sh start [setpoint|track|track2m]   # Solo ON THE GROUND, disarmed, nose = "forward"
+#   bash scripts/mpc_pi.sh start [setpoint|track]   # Solo ON THE GROUND, disarmed, nose = "forward"
 #   bash scripts/mpc_pi.sh start track nolidar   # LD19 out: empty scans, NO obstacle avoidance (clear field)
 #   bash scripts/mpc_pi.sh status    # origin latched? MPC reason, goal distance / tag seen
 #   bash scripts/mpc_pi.sh log       # follow the launch log (Ctrl+C to leave; MPC keeps running)
@@ -27,13 +27,10 @@ case "${1:-}" in
       setpoint) ready="take off by RC to 1.0-3.5 m (MPC holds the altitude at m), G, then in teleop: p (goal), m (MPC)" ;;
       track)    ready="take off by RC to ~3.3 m (MPC holds the altitude at m), over the robot until teleop shows TAG, G, m"
                 echo "!! track: obstacle avoidance NOT tested with this MPC - clear field only" ;;
-      track2m)  ready="take off by RC to ~2.0 m (MPC holds the altitude at m), over the robot until teleop shows TAG, G, m"
-                launch=mpc_track.launch.py; cfg=/ros2_ws/install/solo_bridge/share/solo_bridge/config
-                args="settings:=$cfg/mpc_track_2m.yaml scenario:=$cfg/mpc_field_track_2m.yaml" ;;
-      *) echo "unknown test '$test' (setpoint|track|track2m)"; exit 1 ;;
+      *) echo "unknown test '$test' (setpoint|track)"; exit 1 ;;
     esac
     if [ "${3:-}" = "nolidar" ]; then
-      [ "$test" = "setpoint" ] && { echo "nolidar: only for track / track2m"; exit 1; }
+      [ "$test" = "setpoint" ] && { echo "nolidar: only for track"; exit 1; }
       args="$args no_lidar:=true"
       echo "!! nolidar: the LD19 is ignored, MPC avoids NOTHING - clear field only"
     fi

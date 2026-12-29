@@ -85,12 +85,7 @@ Mở thêm RViz trên laptop (terminal riêng) để nhìn ảnh camera và tag:
 bash scripts/view_laptop.sh
 ```
 
-Chọn độ cao trước, **phải start đúng loại**:
-
-| Lệnh | Độ cao nên bay | Khi nào dùng |
-|---|---|---|
-| `start track` | ~3.3 m | thử trước; MPC mới (mục 2.5), chỉ bay ở sân trống |
-| `start track2m` | ~2.0 m | MPC cũ; robot tăng tốc từ từ, rẽ nhẹ |
+Lệnh: `start track`, độ cao nên bay **~3.3 m** (xem mục 2.5), chỉ bay ở sân trống.
 
 Không có điều kiện độ cao để bấm `m` (chỉ cần trên 0.5 m); MPC **giữ nguyên độ cao lúc bấm `m`**
 (không tự leo/hạ). Độ cao trong teleop (`alt=`) là từ barometer, ngoài trời có thể trôi vài chục
@@ -109,14 +104,13 @@ Chọn giá trị mà nền trắng của tag không cháy, ô đen rõ, RViz hi
 chập chờn). Giá trị chỉ giữ tới khi sensors khởi động lại; giá trị tốt thì ghi vào
 `ros2_ws/src/solo_bridge/config/camera.yaml` rồi deploy.
 
-Robot: **tối đa 0.3 m/s**, khởi động êm (tăng tốc từ từ), tránh rẽ gắt khi đang chạy nhanh
-(nhất là ở 2.0 m).
+Robot: **tối đa 0.3 m/s**, khởi động êm (tăng tốc từ từ), tránh rẽ gắt khi đang chạy nhanh.
 
 ### 2.1 Khởi động MPC (Solo dưới đất, DISARM)
 1. Đặt Solo trên đất, mũi hướng "phía trước". Robot đứng yên cạnh đó.
 2. Laptop:
    ```bash
-   bash scripts/mpc_pi.sh start track    # hoặc: start track2m
+   bash scripts/mpc_pi.sh start track
    bash scripts/bag_pi.sh start
    ```
 3. Giữ Solo đứng yên tới khi hiện `world origin latched` và `ready: ...`.
@@ -128,16 +122,16 @@ Robot: **tối đa 0.3 m/s**, khởi động êm (tăng tốc từ từ), tránh
      sửa giắc, rồi `ssh pi@$(bash scripts/pi_ip.sh) 'cd ~/solo_ros && docker compose restart solo'`, chờ ~30 s
      tới khi teleop hiện `obs=clear`, rồi `mpc_pi.sh stop` và start lại từ bước 2.
    - Lidar không sửa được tại sân mà vẫn muốn test bám tag: `mpc_pi.sh stop`, rồi
-     `bash scripts/mpc_pi.sh start track nolidar` (hoặc `track2m nolidar`). MPC dùng scan
+     `bash scripts/mpc_pi.sh start track nolidar`. MPC dùng scan
      trống (coi xung quanh không có gì): **không tránh vật cản**, chỉ bay ở sân trống.
 
 ### 2.2 Bay
-1. Pilot cất cánh lên độ cao bay (~3.3 m, hoặc ~2.0 m với `track2m`).
+1. Pilot cất cánh lên độ cao bay (~3.3 m).
 2. Pilot đưa Solo **lên phía trên robot đang đứng yên**, tới khi teleop hiện
    `TAG fwd=... right=... ids=1` (thấy tag). `fwd`/`right` là vị trí tâm tag so với
    tâm ảnh (m), càng gần 0 càng tốt.
 3. **Chỉ khi teleop đang hiện `TAG fwd=...`**: `G` (GUIDED) → `m`. Teleop hiện `MPC ON tracking`.
-   Kiểm tra `h=` gần độ cao muốn bay (~2.2-2.5 m với `track`, ~1.8 m với `track2m`: `h` tính từ
+   Kiểm tra `h=` gần độ cao muốn bay (~2.2-2.5 m khi bay ở 3.3 m: `h` tính từ
    thân drone tới mặt tag, robot cao bao nhiêu thì trừ đi bấy nhiêu).
    `m` **không** kiểm tra tag: bấm khi
    chưa thấy tag thì MPC không có mục tiêu và Solo chỉ hover (`expired_command`).
@@ -158,7 +152,7 @@ Giống setpoint (mục 1.3). Trạng thái tag lúc đang chạy: `bash scripts
 chưa được thử với vật cản. Phải chạy sim lại trước.
 
 Drone tự né vật cản do LiDAR thấy, trong lúc vẫn bám robot. Không cần lệnh hay config riêng:
-vẫn `start track` / `start track2m`, các bước bay như mục 2.2.
+vẫn `start track`, các bước bay như mục 2.2.
 
 **LiDAR chỉ quét một mặt phẳng ngang ở độ cao của drone**, tầm ~3 m. Vì vậy:
 - Vật cản phải **cao hơn độ cao bay** (cột, cây, cọc dựng đứng cao ≥ 3 m). Vật thấp (hộp, ghế,
@@ -175,12 +169,11 @@ chạy tới tâm cột):
 |---|---|---|---|---|
 | 2.5 m | 0.7 m | 100% | 0.78 m | ổn |
 | 2.5 m | 0.4 m | 100% | 0.61 m | ổn, robot lệch tới ~0.65 m khỏi tâm ảnh |
-| 2.0 m | 0.4 m | 92% | 0.59 m | mất tag ngắn lúc vòng qua cột, qua cột thì bám lại |
 
 Khuyến nghị:
-- Bay **2.5 m (`start track`)** khi có vật cản.
+- Sim có vật cản chạy ở **2.5 m**.
 - Lần đầu: đặt cột cách đường robot **≥ 0.7 m**, robot chạy thẳng, chậm. Ổn rồi mới đưa gần
-  hơn (0.4 m). Với 2.0 m giữ ≥ 0.7 m.
+  hơn (0.4 m).
 - Không để robot đi ngay sát/chạm cột: drone không thể vừa ở trên robot vừa cách cột 0.6 m,
   sẽ mất tag.
 - Trong lúc vòng: `ids=` còn ít tag (ví dụ chỉ 2,3) là bình thường. `TAG -` kéo dài hoặc
@@ -191,7 +184,7 @@ Khuyến nghị:
 
 MPC tính luôn phần chậm và vọt lố vận tốc của Solo, bù độ trễ GPS 0.15 s, và khi mất tag thì coi
 robot chạy tiếp 4 s. Cấu hình: `config/mpc_track.yaml`. Đây là bản `track_new` cũ; bản `track`
-trước đó đã bỏ. `track2m` vẫn là MPC cũ.
+trước đó và `track2m` đã bỏ.
 
 Bay thật 29/12 (`nolidar`, độ cao ~3.3 m, robot ≤ 0.25 m/s, 2 lượt 158 s và 102 s): lệch trung bình
 0.12 m, lớn nhất 0.39 m, thấy tag 98-100%. Ở ~5 m camera không thấy tag.
