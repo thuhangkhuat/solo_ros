@@ -89,9 +89,8 @@ Chọn độ cao trước, **phải start đúng loại**:
 
 | Lệnh | Độ cao nên bay | Khi nào dùng |
 |---|---|---|
-| `start track` | ~2.5 m | thử trước; chịu được robot rẽ gấp |
-| `start track2m` | ~2.0 m | robot tăng tốc từ từ, rẽ nhẹ |
-| `start track_new` | ~3.9 m | MPC mới (có mô hình vọt lố của Solo), xem mục 2.5; chỉ bay ở sân trống |
+| `start track` | ~3.3 m | thử trước; MPC mới (mục 2.5), chỉ bay ở sân trống |
+| `start track2m` | ~2.0 m | MPC cũ; robot tăng tốc từ từ, rẽ nhẹ |
 
 Không có điều kiện độ cao để bấm `m` (chỉ cần trên 0.5 m); MPC **giữ nguyên độ cao lúc bấm `m`**
 (không tự leo/hạ). Độ cao trong teleop (`alt=`) là từ barometer, ngoài trời có thể trôi vài chục
@@ -133,12 +132,12 @@ Robot: **tối đa 0.3 m/s**, khởi động êm (tăng tốc từ từ), tránh
      trống (coi xung quanh không có gì): **không tránh vật cản**, chỉ bay ở sân trống.
 
 ### 2.2 Bay
-1. Pilot cất cánh lên độ cao bay (~2.5 m, hoặc ~2.0 m với `track2m`).
+1. Pilot cất cánh lên độ cao bay (~3.3 m, hoặc ~2.0 m với `track2m`).
 2. Pilot đưa Solo **lên phía trên robot đang đứng yên**, tới khi teleop hiện
    `TAG fwd=... right=... ids=1` (thấy tag). `fwd`/`right` là vị trí tâm tag so với
    tâm ảnh (m), càng gần 0 càng tốt.
 3. **Chỉ khi teleop đang hiện `TAG fwd=...`**: `G` (GUIDED) → `m`. Teleop hiện `MPC ON tracking`.
-   Kiểm tra `h=` gần độ cao muốn bay (~2.3 m với `track`, ~1.8 m với `track2m`: `h` tính từ
+   Kiểm tra `h=` gần độ cao muốn bay (~2.2-2.5 m với `track`, ~1.8 m với `track2m`: `h` tính từ
    thân drone tới mặt tag, robot cao bao nhiêu thì trừ đi bấy nhiêu).
    `m` **không** kiểm tra tag: bấm khi
    chưa thấy tag thì MPC không có mục tiêu và Solo chỉ hover (`expired_command`).
@@ -154,6 +153,9 @@ Robot: **tối đa 0.3 m/s**, khởi động êm (tăng tốc từ từ), tránh
 Giống setpoint (mục 1.3). Trạng thái tag lúc đang chạy: `bash scripts/mpc_pi.sh status`.
 
 ### 2.4 Tracking có vật cản (làm sau khi 2.2 đã chạy ổn không vật cản)
+
+**Chưa bay phần này với `start track` hiện tại:** số liệu sim bên dưới là của MPC cũ (trước 29/12), MPC mới
+chưa được thử với vật cản. Phải chạy sim lại trước.
 
 Drone tự né vật cản do LiDAR thấy, trong lúc vẫn bám robot. Không cần lệnh hay config riêng:
 vẫn `start track` / `start track2m`, các bước bay như mục 2.2.
@@ -185,20 +187,19 @@ Khuyến nghị:
   `obs=` < 0.5 m → **SPACE**.
 - Mới thử trong sim, chưa bay thật: pilot luôn sẵn sàng bấm Fly.
 
-### 2.5 Thử `track_new` (MPC mới)
+### 2.5 `track` dùng MPC mới (từ 29/12)
 
-Khác `track`: MPC tính luôn phần chậm và vọt lố vận tốc của Solo, bù độ trễ GPS 0.15 s, và khi mất
-tag thì coi robot chạy tiếp 4 s (`track`: 1.5 s). Cấu hình: `config/mpc_track_new.yaml`.
-**Mới chạy sim, chưa bay thật; chưa thử tránh vật cản với bản này: chỉ bay ở sân trống.**
+MPC tính luôn phần chậm và vọt lố vận tốc của Solo, bù độ trễ GPS 0.15 s, và khi mất tag thì coi
+robot chạy tiếp 4 s. Cấu hình: `config/mpc_track.yaml`. Đây là bản `track_new` cũ; bản `track`
+trước đó đã bỏ. `track2m` vẫn là MPC cũ.
 
-1. `bash scripts/mpc_pi.sh start track_new` và `bash scripts/bag_pi.sh start`, các bước như 2.1 và 2.2,
-   nhưng cất cánh lên **~3.9 m** (tag nằm trong ảnh nhiều hơn khi drone lắc).
-2. **Robot đứng yên 60 s.** `fwd`/`right` phần lớn nằm trong ±0.6 m; thỉnh thoảng tới ~0.9 m rồi
-   quay về là bình thường (sim cũng vậy). Lắc rộng dần thì SPACE, pilot lấy lại quyền, không cho
-   robot chạy.
-3. Đạt bước 2 thì cho robot chạy thẳng 0.1 m/s, rồi 0.2 m/s.
-4. Lệch quá ~1 m mà không quay lại, hoặc lắc rộng dần: SPACE.
-5. Quay lại bản cũ: hạ cánh, `mpc_pi.sh stop`, `mpc_pi.sh start track`.
+Bay thật 29/12 (`nolidar`, độ cao ~3.3 m, robot ≤ 0.25 m/s, 2 lượt 158 s và 102 s): lệch trung bình
+0.12 m, lớn nhất 0.39 m, thấy tag 98-100%. Ở ~5 m camera không thấy tag.
+**Chưa thử tránh vật cản với bản này: chỉ bay ở sân trống.**
+
+- Sau khi bấm `m`, để robot đứng yên vài chục giây; `fwd`/`right` ổn định rồi mới cho robot chạy.
+- Lắc rộng dần, hoặc lệch quá ~1 m mà không quay lại: SPACE, pilot lấy lại quyền bằng tay khiển.
+- Wi-Fi có lúc trễ vài giây (29/12): phím SPACE có thể tới muộn, pilot luôn sẵn sàng bấm Fly.
 
 ---
 

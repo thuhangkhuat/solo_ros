@@ -5,3 +5,13 @@
 # 0.3 m/s at once (lost in 1 of 3 runs) or a sharp 90 deg turn at speed. 2.5 m holds both.
 base: mpc_track.yaml
 flight_altitude: 2.0
+
+# Still the previous MPC (no velocity loop model), as in the sims above; not flown with the new one.
+solo_link:
+  tracking_kp: 0.8
+  predict_measurement_delay: 0.0
+  command_lead: 0.3       # s, sample the plan ahead: FCU velocity loop + GPS lag
+params:
+  FCU_WN: 0.0
+  FCU_ZETA: 0.7
+  TARGET_COAST_TIME: 1.5
