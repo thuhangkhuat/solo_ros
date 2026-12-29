@@ -36,6 +36,21 @@ Visualization Manager:
       Color: 255; 60; 60
       Decay Time: 0
       Value: true
+    - Class: rviz_default_plugins/LaserScan
+      Name: Virtual obstacles /scan_virtual
+      Enabled: true
+      Topic:
+        Value: /SOLO_NAME/scan_virtual
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+      Style: Flat Squares
+      Size (m): 0.08
+      Color Transformer: FlatColor
+      Color: 60; 255; 60
+      Decay Time: 0
+      Value: true
     - Class: rviz_default_plugins/Image
       Name: Camera (decompressed on laptop)
       Enabled: true

@@ -30,9 +30,15 @@ def nodes(context):
     parameters = [{'use_sim_time': False}]
     scan_topic = get('scan_topic')
     extra = []
-    if get('no_lidar').lower() in ('true', '1'):
+    ns = '/' + scan_topic.strip('/').rsplit('/', 1)[0]
+    if get('virtual_obstacles'):
+        # imaginary poles instead of the LD19: nothing real is avoided (clear field only)
+        scan_topic = f'{ns}/scan_virtual'
+        extra = [Node(package='solo_bridge', executable='virtual_scan', namespace=ns, output='screen',
+                      arguments=[f"--poles={get('virtual_obstacles')}", '--settings', get('settings'),
+                                 '--frame', f'{ns[1:]}/base_laser', '--run-dir', run_dir])]
+    elif get('no_lidar').lower() in ('true', '1'):
         # LD19 out: empty scans (open field) so MPC runs; it avoids NOTHING (clear field only)
-        ns = '/' + scan_topic.strip('/').rsplit('/', 1)[0]
         scan_topic = f'{ns}/scan_free'
         extra = [Node(package='solo_bridge', executable='free_scan', namespace=ns, output='screen')]
     return extra + [
@@ -57,6 +63,9 @@ def generate_launch_description():
         DeclareLaunchArgument('scan_topic', default_value=['/', EnvironmentVariable('SOLO_NAME', default_value='solo3'), '/scan']),
         DeclareLaunchArgument('no_lidar', default_value='false',
                               description='true: free_scan instead of the LD19 (no obstacle avoidance)'),
+        DeclareLaunchArgument('virtual_obstacles', default_value='',
+                              description='forward,right[,radius]/... from where MPC is enabled: '
+                                          'virtual poles instead of the LD19 (virtual_scan.py)'),
         DeclareLaunchArgument('run_dir', default_value='',
                               description='default: /ros2_ws/runs/mpc/<date_time>'),
         OpaqueFunction(function=nodes),
