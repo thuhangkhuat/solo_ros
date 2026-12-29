@@ -104,7 +104,7 @@ Chọn giá trị mà nền trắng của tag không cháy, ô đen rõ, RViz hi
 chập chờn). Giá trị chỉ giữ tới khi sensors khởi động lại; giá trị tốt thì ghi vào
 `ros2_ws/src/solo_bridge/config/camera.yaml` rồi deploy.
 
-Robot: **tối đa 0.3 m/s**, khởi động êm (tăng tốc từ từ), tránh rẽ gắt khi đang chạy nhanh.
+Robot: **tối đa 0.3 m/s** (nhanh hơn thì dùng `start track fast`, mục 2.7), khởi động êm (tăng tốc từ từ), tránh rẽ gắt khi đang chạy nhanh.
 
 ### 2.1 Khởi động MPC (Solo dưới đất, DISARM)
 1. Đặt Solo trên đất, mũi hướng "phía trước". Robot đứng yên cạnh đó.
@@ -149,7 +149,7 @@ Giống setpoint (mục 1.3). Trạng thái tag lúc đang chạy: `bash scripts
 ### 2.4 Tracking có vật cản (làm sau khi 2.2 đã chạy ổn không vật cản)
 
 **Chưa bay phần này với `start track` hiện tại:** số liệu sim bên dưới là của MPC cũ (trước 29/12), MPC mới
-chưa được thử với vật cản. Phải chạy sim lại trước.
+mới chỉ chạy sim với vật cản. Bay thử với vật cản ảo (mục 2.6) trước khi dùng cột thật.
 
 Drone tự né vật cản do LiDAR thấy, trong lúc vẫn bám robot. Không cần lệnh hay config riêng:
 vẫn `start track`, các bước bay như mục 2.2.
@@ -193,6 +193,52 @@ Bay thật 29/12 (`nolidar`, độ cao ~3.3 m, robot ≤ 0.25 m/s, 2 lượt 158
 - Sau khi bấm `m`, để robot đứng yên vài chục giây; `fwd`/`right` ổn định rồi mới cho robot chạy.
 - Lắc rộng dần, hoặc lệch quá ~1 m mà không quay lại: SPACE, pilot lấy lại quyền bằng tay khiển.
 - Wi-Fi có lúc trễ vài giây (29/12): phím SPACE có thể tới muộn, pilot luôn sẵn sàng bấm Fly.
+
+### 2.6 Vật cản ảo (bay thật, cột giả định)
+
+Drone bay thật nhưng "thấy" cột ảo thay cho lidar, nên đâm vào cũng không sao. Kiểm tra được việc né
+của MPC, **không** kiểm tra lidar thật. Lidar bị bỏ qua: **không tránh vật thật nào, chỉ bay ở sân trống**.
+
+```bash
+bash scripts/mpc_pi.sh start track virtual 2.5,-0.85            # 1 cột: phía trước 2.5 m, lệch TRÁI 0.85 m
+bash scripts/mpc_pi.sh start track virtual 2.5,-0.85 5,0.85,0.2 # 2 cột; số thứ ba là bán kính (mặc định 0.15 m)
+```
+
+- Vị trí `trước,phải[,bán kính]` tính bằng mét **từ chỗ drone đứng lúc bấm `m`**. "Trước" = hướng mũi Solo
+  lúc cất cánh. Số âm = bên trái (hoặc phía sau). Cột phải cách chỗ bấm `m` ít nhất 1 m.
+- Bấm `m` lại thì cột được đặt lại theo chỗ mới.
+- Trước khi bấm `m`: đưa drone lên ngay trên robot, robot quay đầu **cùng hướng mũi drone lúc cất cánh**,
+  rồi cho robot chạy thẳng.
+- RViz (`view_laptop.sh`) vẽ cột ảo màu xanh lá. Dòng `obs=` của teleop vẫn là lidar thật, không có cột ảo.
+- Sau khi tắt MPC, `mpc_pi.sh log` hiện `closest approach to a virtual pole ... m`; vị trí cột và khoảng
+  cách gần nhất cũng ghi ở `runs/mpc/<ngày_giờ>/virtual_obstacles.jsonl`.
+
+Sim 29/12 (robot 0.2-0.3 m/s, cột bán kính 0.15 m, tâm cột cách đường robot 0.35-0.85 m): tâm drone luôn
+cách mặt cột ≥ 0.55 m, robot lệch tối đa ~1 m khi vòng qua cột rồi bám lại. Riêng khi Solo phản ứng chậm
+hơn hẳn mô hình thì lệch tới 1.5 m và mất tag 7.5 s. Bắt đầu với cột lệch 0.85 m, ổn rồi mới 0.55 m.
+
+### 2.7 Robot chạy nhanh (`start track fast`)
+
+Cho robot tới 0.7 m/s: drone được bay tối đa 1.0 m/s (thay vì 0.45) và mô hình Solo trong MPC nhanh hơn
+(`FCU_WN` 2.2 thay vì 1.6). Cấu hình: `config/mpc_track_fast.yaml`. **Mới thử trong sim, chưa bay thật.**
+
+```bash
+bash scripts/mpc_pi.sh start track fast nolidar             # không vật cản, sân trống
+bash scripts/mpc_pi.sh start track fast virtual 3.5,-0.85   # có cột ảo (mục 2.6)
+```
+
+1. Bấm `m` khi robot **đứng yên**, chờ ~20 s. Drone lắc rộng dần: SPACE, pilot lấy lại quyền ngay
+   (trong sim, ca mất robot đã lắc như vậy từ lúc robot chưa chạy).
+2. Robot 0.3 m/s, ổn rồi 0.5, rồi 0.7 m/s, chưa có cột. Tăng tốc từ từ (sim: 0.2 m/s², ~3.5 s để đạt 0.7 m/s).
+3. Bám tốt rồi mới thêm cột ảo, bắt đầu lại từ robot 0.3 m/s, cột lệch 0.85 m.
+
+Từ chỗ cất cánh tới biên sân MPC là 25 m: robot 0.7 m/s chạy thẳng hết trong ~36 s, tới gần biên drone hover.
+
+Sim 29/12 (robot 0.7 m/s, 8 ca): lệch trung bình 0.2-0.4 m, lớn nhất 0.86 m. Bám được với cả Solo chậm
+hơn và nhanh hơn mô hình.
+
+**Có cột ở 0.7 m/s: né chưa đủ xa.** 1 trong 2 ca, tâm drone chỉ cách mặt cột 0.36 m (thân drone đã tính
+bán kính 0.40 m, tức coi như chạm). Chỉ dùng cột **ảo**, không dùng cột thật với `fast`.
 
 ---
 

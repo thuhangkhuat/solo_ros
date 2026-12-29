@@ -1,0 +1,11 @@
+# `mpc_pi.sh start track fast`: mpc_track.yaml for a fast robot (up to 0.7 m/s).
+# Pi sims 2026-12-29 (3.3 m, wind 0.2 m/s, robot 0.7 m/s starting at 0.2 m/s^2): held with a
+# simulated Solo of 1.6-2.5 rad/s, offset 0.2-0.4 m mean, 0.86 m max. Not flown yet.
+# Virtual poles only: beside a pole 0.55 m off the robot's line, 1 of 2 sims passed 0.36 m from
+# its surface (ROBOT_RADIUS 0.40).
+base: mpc_track.yaml
+params:
+  VMAX: 1.0
+  # Quicker than the real Solo (~1.9 in the 2026-12-29 flight) on purpose: with 1.9 here and a
+  # Solo of 2.2 the drone swung by itself over the parked robot and lost it (1 of 2 sims).
+  FCU_WN: 2.2

@@ -5,6 +5,9 @@
 #
 #   bash scripts/mpc_pi.sh start [setpoint|track]   # Solo ON THE GROUND, disarmed, nose = "forward"
 #   bash scripts/mpc_pi.sh start track nolidar   # LD19 out: empty scans, NO obstacle avoidance (clear field)
+#   bash scripts/mpc_pi.sh start track virtual 3,-0.85 6,0.85,0.2   # virtual poles, "forward,right[,radius]" in m
+#                                    # from where m is pressed (forward = takeoff nose). LD19 ignored: clear field
+#   bash scripts/mpc_pi.sh start track fast [nolidar | virtual ...]   # robot up to 0.7 m/s, drone up to 1.0 m/s
 #   bash scripts/mpc_pi.sh status    # origin latched? MPC reason, goal distance / tag seen
 #   bash scripts/mpc_pi.sh log       # follow the launch log (Ctrl+C to leave; MPC keeps running)
 #   bash scripts/mpc_pi.sh stop
@@ -29,10 +32,27 @@ case "${1:-}" in
                 echo "!! track: obstacle avoidance NOT tested with this MPC - clear field only" ;;
       *) echo "unknown test '$test' (setpoint|track)"; exit 1 ;;
     esac
-    if [ "${3:-}" = "nolidar" ]; then
-      [ "$test" = "setpoint" ] && { echo "nolidar: only for track"; exit 1; }
+    shift $(( $# < 2 ? $# : 2 ))   # what is left: [fast] [nolidar | virtual poles...]
+    [ $# -eq 0 ] || [ "$test" = "track" ] || { echo "$1: only for track"; exit 1; }
+    if [ "${1:-}" = "fast" ]; then
+      shift
+      args="$args settings:=/ros2_ws/install/solo_bridge/share/solo_bridge/config/mpc_track_fast.yaml"
+      echo "!! fast: the drone may fly 1.0 m/s. Not flown yet: ~20 s over the parked robot first, growing swing = take over by RC"
+    fi
+    case "${1:-}" in
+      ""|virtual) ;;
+      nolidar) [ $# -eq 1 ] || { echo "unexpected after nolidar: ${*:2}"; exit 1; } ;;
+      *) echo "unknown option '$1' (order: [fast] [nolidar | virtual poles...])"; exit 1 ;;
+    esac
+    if [ "${1:-}" = "nolidar" ]; then
       args="$args no_lidar:=true"
       echo "!! nolidar: the LD19 is ignored, MPC avoids NOTHING - clear field only"
+    fi
+    if [ "${1:-}" = "virtual" ]; then
+      poles="$(IFS=/; echo "${*:2}")"
+      [[ "$poles" =~ ^[-0-9.,/]+$ ]] || { echo 'virtual: give poles as "forward,right[,radius]", e.g. virtual 3,-0.85'; exit 1; }
+      args="$args virtual_obstacles:=$poles"
+      echo "!! virtual poles: $poles (from where m is pressed). The LD19 is ignored, NOTHING real is avoided - clear field only"
     fi
     armed=$(ssh "$pi" "docker exec solo bash -c '$ros_env && timeout 8 ros2 topic echo --no-daemon --once /\${SOLO_NAME:-solo3}/armed --field data 2>/dev/null | head -1'" || true)
     if [ "$armed" = "True" ]; then
@@ -67,6 +87,6 @@ case "${1:-}" in
     ssh -t "$pi" "tail -n 40 -f \$(ls -t solo_ros/runs/mpc/*.log | head -1)"
     ;;
   *)
-    sed -n '2,13p' "$0"; exit 1
+    sed -n '2,16p' "$0"; exit 1
     ;;
 esac
