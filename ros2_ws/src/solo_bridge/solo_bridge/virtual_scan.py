@@ -6,8 +6,9 @@ The controller reads this scan INSTEAD of the LD19 (mpc_track.launch.py virtual_
 so the MPC avoids the poles and NOTHING real: clear field only. It exercises planning and
 control, not the lidar.
 
-The poles stand relative to the point where MPC was enabled (key m), forward = the takeoff
-nose direction (world +y), right = world +x, and stay fixed in the world until MPC is enabled again.
+The poles stand relative to the drone when MPC was enabled (key m), forward = its nose at that
+moment, and stay fixed in the world until MPC is enabled again. (Not the takeoff nose, world +y: on
+2026-12-30 the compass heading still drifted on the ground after the start and was 20-29 deg off.)
 Before that the scan is empty. RUN_DIR/virtual_obstacles.jsonl records where they stood and the
 closest approach of each MPC run.
 """
@@ -38,6 +39,14 @@ def parse_poles(text):
             raise ValueError(f"pole '{item}': less than {MIN_START_GAP} m from where MPC is enabled")
         poles.append(v)
     return poles
+
+
+def place_poles(position, yaw, poles):
+    """[[fwd, right, radius], ...] seen from world xy `position`, nose at `yaw` (rad CCW from
+    world +x) -> [[x, y, radius], ...] in the world."""
+    c, s = math.cos(yaw), math.sin(yaw)
+    return [[float(position[0] + f * c + r * s), float(position[1] + f * s - r * c), radius]
+            for f, r, radius in poles]
 
 
 def pole_ranges(position, laser_yaw, poles, rays=RAYS, range_max=RANGE_MAX):
@@ -108,9 +117,10 @@ def main():
         def on_status(self, msg):
             enabled = bool(json.loads(msg.data).get('enabled'))
             if enabled and not self.enabled and self.pose is not None:
-                (x, y), self.closest = self.pose[0], math.inf
-                self.poles = [[float(x + right), float(y + fwd), r] for fwd, right, r in args.poles]
-                self.record('placed', enable_point=[float(x), float(y)], poles_world=self.poles)
+                (x, y), yaw, _ = self.pose
+                self.closest, self.poles = math.inf, place_poles((x, y), yaw, args.poles)
+                self.record('placed', enable_point=[float(x), float(y)], nose_deg=math.degrees(yaw),
+                            poles_world=self.poles)
                 self.get_logger().info(f'virtual poles placed at world {np.round(self.poles, 2).tolist()}')
             elif self.enabled and not enabled and self.poles:
                 self.record('mpc_off', closest_surface_distance=self.closest if math.isfinite(self.closest) else None)

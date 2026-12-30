@@ -204,10 +204,10 @@ bash scripts/mpc_pi.sh start track virtual 2.5,-0.85            # 1 cột: phía
 bash scripts/mpc_pi.sh start track virtual 2.5,-0.85 5,0.85,0.2 # 2 cột; số thứ ba là bán kính (mặc định 0.15 m)
 ```
 
-- Vị trí `trước,phải[,bán kính]` tính bằng mét **từ chỗ drone đứng lúc bấm `m`**. "Trước" = hướng mũi Solo
-  lúc cất cánh. Số âm = bên trái (hoặc phía sau). Cột phải cách chỗ bấm `m` ít nhất 1 m.
+- Vị trí `trước,phải[,bán kính]` tính bằng mét **từ chỗ drone đứng lúc bấm `m`**. "Trước" = hướng mũi drone
+  **lúc bấm `m`** (từ 30/12; trước đó là hướng lúc start, lệch 20-29° so với mũi thật). Số âm = bên trái (hoặc phía sau). Cột phải cách chỗ bấm `m` ít nhất 1 m.
 - Bấm `m` lại thì cột được đặt lại theo chỗ mới.
-- Trước khi bấm `m`: đưa drone lên ngay trên robot, robot quay đầu **cùng hướng mũi drone lúc cất cánh**,
+- Trước khi bấm `m`: đưa drone lên ngay trên robot, robot quay đầu **cùng hướng mũi drone lúc đó**,
   rồi cho robot chạy thẳng.
 - RViz (`view_laptop.sh`) vẽ cột ảo màu xanh lá. Dòng `obs=` của teleop vẫn là lidar thật, không có cột ảo.
 - Sau khi tắt MPC, `mpc_pi.sh log` hiện `closest approach to a virtual pole ... m`; vị trí cột và khoảng
@@ -216,6 +216,11 @@ bash scripts/mpc_pi.sh start track virtual 2.5,-0.85 5,0.85,0.2 # 2 cột; số 
 Sim 29/12 (robot 0.2-0.3 m/s, cột bán kính 0.15 m, tâm cột cách đường robot 0.35-0.85 m): tâm drone luôn
 cách mặt cột ≥ 0.55 m, robot lệch tối đa ~1 m khi vòng qua cột rồi bám lại. Riêng khi Solo phản ứng chậm
 hơn hẳn mô hình thì lệch tới 1.5 m và mất tag 7.5 s. Bắt đầu với cột lệch 0.85 m, ổn rồi mới 0.55 m.
+
+**Đừng đặt cột chắn thẳng đường robot (`2.5,0`).** Robot đi xuyên qua cột ảo còn drone phải vòng, nên dễ mất
+tag. Sim 30/12 với `fast`, mỗi ca 1 lần: robot 0.3 m/s mất tag ~4.5 s (cột bán kính 0.15 m) và ~7 s (0.5 m) rồi
+bám lại, drone cách mặt cột 0.50-0.54 m; robot **0.5 m/s thì mất hẳn robot**, drone cách mặt cột 0.33 m.
+Nếu muốn cột ở giữa thì lái robot vòng qua cột như cột thật.
 
 ### 2.7 Robot chạy nhanh (`start track fast`)
 

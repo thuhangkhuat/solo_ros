@@ -6,7 +6,7 @@
 #   bash scripts/mpc_pi.sh start [setpoint|track]   # Solo ON THE GROUND, disarmed, nose = "forward"
 #   bash scripts/mpc_pi.sh start track nolidar   # LD19 out: empty scans, NO obstacle avoidance (clear field)
 #   bash scripts/mpc_pi.sh start track virtual 3,-0.85 6,0.85,0.2   # virtual poles, "forward,right[,radius]" in m
-#                                    # from where m is pressed (forward = takeoff nose). LD19 ignored: clear field
+#                                    # from the drone when m is pressed (forward = its nose then). LD19 ignored: clear field
 #   bash scripts/mpc_pi.sh start track fast [nolidar | virtual ...]   # robot up to 0.7 m/s, drone up to 1.0 m/s
 #   bash scripts/mpc_pi.sh status    # origin latched? MPC reason, goal distance / tag seen
 #   bash scripts/mpc_pi.sh log       # follow the launch log (Ctrl+C to leave; MPC keeps running)
@@ -52,7 +52,7 @@ case "${1:-}" in
       poles="$(IFS=/; echo "${*:2}")"
       [[ "$poles" =~ ^[-0-9.,/]+$ ]] || { echo 'virtual: give poles as "forward,right[,radius]", e.g. virtual 3,-0.85'; exit 1; }
       args="$args virtual_obstacles:=$poles"
-      echo "!! virtual poles: $poles (from where m is pressed). The LD19 is ignored, NOTHING real is avoided - clear field only"
+      echo "!! virtual poles: $poles (from the drone when m is pressed, forward = its nose then). The LD19 is ignored, NOTHING real is avoided - clear field only"
     fi
     armed=$(ssh "$pi" "docker exec solo bash -c '$ros_env && timeout 8 ros2 topic echo --no-daemon --once /\${SOLO_NAME:-solo3}/armed --field data 2>/dev/null | head -1'" || true)
     if [ "$armed" = "True" ]; then
